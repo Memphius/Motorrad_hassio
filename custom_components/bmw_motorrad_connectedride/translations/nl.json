@@ -20,6 +20,10 @@
       "reauth_confirm": {
         "title": "BMW Motorrad opnieuw verbinden",
         "description": "Autoriseer hetzelfde BMW-account opnieuw. Bestaande entiteiten en instellingen blijven behouden."
+      },
+      "cardata_probe": {
+        "title": "CarData-diagnose",
+        "description": "Het bestaande motorendpoint weigert toegang (403). Klik op verzenden om de officiële BMW CarData API eenmalig uit te lezen (maximaal 6 leesverzoeken). Er wordt niets aangemaakt of gewijzigd en er worden geen voertuignummers of tokens getoond."
       }
     },
     "error": {
@@ -33,7 +37,8 @@
     "abort": {
       "already_configured": "Deze client-ID is al geconfigureerd.",
       "authorization_expired": "Autorisatie is verlopen of geweigerd. Start de autorisatie opnieuw.",
-      "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie."
+      "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie.",
+      "cardata_probe_complete": "Diagnose afgerond, integratie niet gewijzigd.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; result: {result}."
     }
   },
   "entity": {

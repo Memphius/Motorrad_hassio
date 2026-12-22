@@ -135,3 +135,6 @@ Gebruik op eigen risico.
 - Ruwe API-responses worden niet meer als entity-attributen opgeslagen. Het VIN blijft lokaal in apparaatregistratie en de locatie blijft beschikbaar via de tracker. Eerder opgeslagen recorderdata wordt niet automatisch verwijderd.
 - Ontbrekende brandstof-, bandenspannings- en servicegegevens worden onbekend in plaats van onterecht een waarschuwing of geruststelling; exact 0 km tot service telt als service binnenkort.
 - Bewaar configuratie en back-ups privé. Zet nooit OAuth-tokens, device codes of HA-configuratie in Git.
+
+## 0.1.6 – diagnostische kandidaat
+Bij HTTP 403 tijdens aanmelding biedt HA een expliciete eenmalige, alleen-lezen test van de officiële CarData API. Maximaal zes REST-aanroepen, geen automatische polling, geen containercreatie, geen wijzigingen aan bestaande entries. De test toont alleen HTTP-statussen en aantallen; geen VIN, tokens, locatie of meetwaarden. Er wordt alleen telemetrie geprobeerd voor een als BMW Motorrad herkend primair voertuig, met een bestaande actieve container. Een lege containerlijst is geen bewijs dat telemetrie onmogelijk is. De test is nog geen vervangende data-integratie. CarData heeft een limiet van 50 requests per dag.

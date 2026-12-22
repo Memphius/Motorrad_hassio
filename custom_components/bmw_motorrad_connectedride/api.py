@@ -6,17 +6,19 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import hashlib
 import logging
+import re
 from urllib.parse import urlsplit
 import secrets
 from typing import Any, Callable
 
 import aiohttp
 
-from .const import BIKES_ENDPOINT_TMPL, DEVICE_CODE_ENDPOINT, SCOPES, TOKEN_ENDPOINT
+from .const import BIKES_ENDPOINT_TMPL, DEFAULT_AUTH_HOST, DEVICE_CODE_ENDPOINT, SCOPES, TOKEN_ENDPOINT
 from .models import BikeData
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
+_CARDATA_HOST = "https://api-cardata.bmwgroup.com"
 
 
 class BMWMotorradApiError(Exception):
@@ -155,10 +157,17 @@ class BMWMotorradApiClient:
         return base64.urlsafe_b64encode(digest).decode("utf-8").rstrip("=")
 
     async def _request(
-        self, method: str, url: str, *, payload: dict | None = None, bearer: str | None = None
+        self, method: str, url: str, *, payload: dict | None = None, bearer: str | None = None,
+        cardata: bool = False, params: dict | None = None
     ) -> tuple[int, Any]:
         headers = {"Accept": "application/json"}
         kwargs: dict[str, Any] = {}
+        if cardata:
+            if not url.startswith(_CARDATA_HOST + "/"):
+                raise BMWMotorradApiError("Invalid CarData host")
+            headers["x-version"] = "v1"
+        if params is not None:
+            kwargs["params"] = params
         if payload is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
             kwargs["data"] = payload
@@ -273,6 +282,93 @@ class BMWMotorradApiClient:
         if not 200 <= status < 300:
             raise BMWMotorradApiError(f"Bike fetch failed (HTTP {status})")
         return self._parse_bikes(data)
+
+    async def async_probe_cardata(self) -> dict[str, int | str]:
+        """One bounded, read-only diagnosis; never return a VIN or response value."""
+        report: dict[str, int | str] = {
+            "mapping_http": "not_tested", "mapped": 0, "primary": 0,
+            "basic_http": "not_tested", "motorcycles": 0,
+            "containers_http": "not_tested", "telematics_http": "not_tested",
+            "telematics_fields": 0, "requests": 0, "result": "not_tested",
+        }
+        if self._auth_host != DEFAULT_AUTH_HOST:
+            report["result"] = "unsupported_auth_host"
+            return report
+        try:
+            token = await self._ensure_token()
+
+            async def get(path: str, params: dict | None = None):
+                report["requests"] += 1
+                return await self._request("GET", _CARDATA_HOST + path,
+                    bearer=token.access_token, cardata=True, params=params)
+
+            status, data = await get("/customers/vehicles/mappings")
+            report["mapping_http"] = status
+            if status != 200:
+                report["result"] = "mapping_failed"
+                return report
+            if isinstance(data, dict):
+                if "vin" in data:
+                    data = [data]
+                elif "mappings" in data:
+                    data = data["mappings"]
+                elif "vehicleMappings" in data:
+                    data = data["vehicleMappings"]
+            if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+                report["result"] = "unexpected_mapping"
+                return report
+            report["mapped"] = len(data)
+            primary = list(dict.fromkeys(item["vin"] for item in data
+                if item.get("mappingType") == "PRIMARY"
+                and isinstance(item.get("vin"), str)
+                and re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", item["vin"])))
+            report["primary"] = len(primary)
+            if not primary:
+                report["result"] = "no_primary_vehicle"
+                return report
+            motors = []
+            basic_statuses = []
+            for vin in primary[:3]:
+                status, basic = await get(f"/customers/vehicles/{vin}/basicData")
+                basic_statuses.append(str(status))
+                if status == 200 and isinstance(basic, dict) and basic.get("brand") == "BMW Motorrad":
+                    motors.append(vin)
+                if status in (401, 429):
+                    report["basic_http"] = ",".join(basic_statuses)
+                    report["motorcycles"] = len(motors)
+                    report["result"] = "basic_authorization_or_quota"
+                    return report
+            report["basic_http"] = ",".join(basic_statuses)
+            report["motorcycles"] = len(motors)
+            if not motors:
+                report["result"] = "no_motorcycle_confirmed"
+                return report
+            # Reuse an existing active container only. Never create or alter one.
+            status, data = await get("/customers/containers")
+            report["containers_http"] = status
+            if status != 200 or not isinstance(data, dict) or not isinstance(data.get("containers"), list):
+                report["result"] = "container_list_failed"
+                return report
+            active = next((item["containerId"] for item in data["containers"]
+                if isinstance(item, dict) and item.get("state") == "ACTIVE"
+                and isinstance(item.get("containerId"), str)
+                and 0 < len(item["containerId"]) <= 128), None)
+            if active is None:
+                report["result"] = "no_active_container"
+                return report
+            status, data = await get(f"/customers/vehicles/{motors[0]}/telematicData",
+                                     {"containerId": active})
+            report["telematics_http"] = status
+            if status != 200 or not isinstance(data, dict) or not isinstance(data.get("telematicData"), dict):
+                report["result"] = "telematics_failed"
+                return report
+            report["telematics_fields"] = sum(
+                isinstance(value, dict) and value.get("value") is not None
+                for value in data["telematicData"].values())
+            report["result"] = "telematics_present" if report["telematics_fields"] else "telematics_empty"
+        except BMWMotorradApiError:
+            report["result"] = "request_failed"
+        return report
 
     def _parse_bikes(self, data: Any) -> list[BikeData]:
         # Preserve the existing supported response shapes, but never treat an

@@ -35,6 +35,7 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._next_poll = 0.0
         self._interval = 5
         self._reauth_entry = None
+        self._probe_started = False
 
     async def _start_authorization(self, data: dict[str, Any]) -> None:
         client = BMWMotorradApiClient(
@@ -145,7 +146,7 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._next_poll = time.monotonic() + self._interval
                 errors["base"] = "authorization_pending"
             except BMWMotorradForbiddenError:
-                errors["base"] = "forbidden"
+                return await self.async_step_cardata_probe()
             except BMWMotorradAuthError:
                 errors["base"] = "authorize_failed"
             except BMWMotorradApiError:
@@ -159,3 +160,14 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "user_code": code.user_code,
             },
         )
+
+
+    async def async_step_cardata_probe(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        if user_input is None:
+            return self.async_show_form(step_id="cardata_probe", data_schema=vol.Schema({}))
+        if self._client is None or self._probe_started:
+            return self.async_abort(reason="authorization_expired")
+        self._probe_started = True
+        report = await self._client.async_probe_cardata()
+        return self.async_abort(reason="cardata_probe_complete",
+                                description_placeholders={key: str(value) for key, value in report.items()})

@@ -320,7 +320,7 @@ class IntegrationTests(IsolatedAsyncioTestCase):
         await f.async_step_reauth_confirm({})
         f._next_poll = 0
         result = await f.async_step_authorize({})
-        self.assertEqual(result["errors"]["base"], "forbidden")
+        self.assertEqual(result["step_id"], "cardata_probe")
         self.assertEqual(f.target_entry.data["token"]["refresh_token"], "old-refresh")
 
     async def test_setup_403_not_created(self):
@@ -329,7 +329,7 @@ class IntegrationTests(IsolatedAsyncioTestCase):
         f._next_poll = 0
         result = await f.async_step_authorize({})
         self.assertEqual(result["type"], "form")
-        self.assertEqual(result["errors"]["base"], "forbidden")
+        self.assertEqual(result["step_id"], "cardata_probe")
 
     async def test_pending_respects_interval(self):
         f = self.make_flow(self.CODE)
@@ -386,3 +386,73 @@ class SecurityTests(TestCase):
         bike = api.BikeData.from_api({"itemId": "fake", "vin": "private", "secret": "private", "_version": 1})
         self.assertEqual(bike.raw, {"_version": 1})
         self.assertNotIn("private", repr(bike))
+
+class CardataProbeTests(IsolatedAsyncioTestCase):
+    VIN = "WB10A123456789012"
+    MAPPING = [{"vin": VIN, "mappingType": "PRIMARY"}]
+    def make_client(self, *responses):
+        c = client(Session(*responses))
+        c._auth_host = api.DEFAULT_AUTH_HOST
+        return c
+
+    async def test_official_mapping_forbidden(self):
+        c = self.make_client((403, {"private": "credential"}))
+        result = await c.async_probe_cardata()
+        self.assertEqual(result["mapping_http"], 403)
+        self.assertEqual(result["requests"], 1)
+        self.assertNotIn("credential", repr(result))
+        method, url, kwargs = c._session.calls[0]
+        self.assertEqual(url, "https://api-cardata.bmwgroup.com/customers/vehicles/mappings")
+        self.assertEqual(method, "GET")
+        self.assertEqual(kwargs["headers"]["x-version"], "v1")
+        self.assertFalse(kwargs["allow_redirects"])
+
+    async def test_motorrad_data_existing_container(self):
+        c = self.make_client((200, self.MAPPING), (200, {"brand":"BMW Motorrad"}),
+          (200, {"containers":[{"state":"ACTIVE","containerId":"private-container"}]}),
+          (200, {"telematicData":{"fuel":{"value":"private-value"},"empty":{"value":None}}}))
+        result = await c.async_probe_cardata()
+        self.assertEqual(result["result"], "telematics_present")
+        self.assertEqual(result["telematics_fields"], 1)
+        self.assertEqual(result["requests"], 4)
+        for private in (self.VIN, "private-value", "private-container", "old-access"):
+            self.assertNotIn(private, repr(result))
+        self.assertTrue(all(call[0]=="GET" for call in c._session.calls))
+        self.assertEqual(c._session.calls[-1][2]["params"], {"containerId":"private-container"})
+
+    async def test_no_container_no_write(self):
+        c = self.make_client((200, self.MAPPING), (200, {"brand":"BMW Motorrad"}), (200, {"containers":[]}))
+        r = await c.async_probe_cardata()
+        self.assertEqual(r["result"], "no_active_container")
+        self.assertEqual(r["requests"], 3)
+
+    async def test_secondary_invalid_and_nonmotor_no_telematics(self):
+        c = self.make_client((200, self.MAPPING + [{"vin":"../bad","mappingType":"PRIMARY"},{"vin":"WB20A123456789012","mappingType":"SECONDARY"}]), (200, {"brand":"BMW"}))
+        r = await c.async_probe_cardata()
+        self.assertEqual(r["result"], "no_motorcycle_confirmed")
+        self.assertEqual(r["requests"], 2)
+
+    async def test_custom_authorization_host_not_sent_to_official(self):
+        c = client(Session())
+        r = await c.async_probe_cardata()
+        self.assertEqual(r["result"], "unsupported_auth_host")
+        self.assertEqual(r["requests"], 0)
+
+    async def test_flow_explicit_probe_preserves_existing_entry(self):
+        f = flowmod.BMWMotorradConfigFlow()
+        f._client = self.make_client((403, {}))
+        first = await f.async_step_cardata_probe()
+        self.assertEqual(first["step_id"], "cardata_probe")
+        self.assertEqual(len(f._client._session.calls), 0)
+        result = await f.async_step_cardata_probe({})
+        self.assertEqual(result["reason"], "cardata_probe_complete")
+        self.assertEqual(result["description_placeholders"]["mapping_http"], "403")
+        self.assertEqual((await f.async_step_cardata_probe({}))["reason"], "authorization_expired")
+        self.assertEqual(len(f._client._session.calls), 1)
+
+    async def test_quota_stops_even_after_motor_found(self):
+        c = self.make_client((200, self.MAPPING + [{"vin":"WB20A123456789012","mappingType":"PRIMARY"}]), (200, {"brand":"BMW Motorrad"}), (429, {}))
+        r = await c.async_probe_cardata()
+        self.assertEqual(r["result"], "basic_authorization_or_quota")
+        self.assertEqual(r["requests"], 3)
+        self.assertEqual(r["motorcycles"], 1)
