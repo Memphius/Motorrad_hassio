@@ -1,0 +1,388 @@
+"""Offline regression harness: fake HA interfaces and HTTP responses, no BMW calls.
+
+Run in an isolated Python environment with aiohttp:
+    python -m unittest discover -s tests -v
+"""
+import asyncio
+from datetime import UTC, datetime, timedelta
+import importlib
+import json
+from pathlib import Path
+import sys
+import types
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, Mock, patch
+
+import aiohttp
+
+
+def module(name, **attrs):
+    result = types.ModuleType(name)
+    result.__dict__.update(attrs)
+    sys.modules[name] = result
+    return result
+
+
+class AuthFailed(Exception):
+    pass
+
+
+class UpdateFailed(Exception):
+    pass
+
+
+class Coordinator:
+    @classmethod
+    def __class_getitem__(cls, _):
+        return cls
+
+    def __init__(self, *args, **kwargs):
+        self.kwargs = kwargs
+
+    async def async_config_entry_first_refresh(self):
+        self.data = await self._async_update_data()
+
+
+class Flow:
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__()
+
+    async def async_set_unique_id(self, uid):
+        self.unique_id = uid
+
+    def _abort_if_unique_id_configured(self):
+        pass
+
+    def _get_reauth_entry(self):
+        return self.target_entry
+
+    def async_show_form(self, **kw):
+        return {"type": "form", **kw}
+
+    def async_create_entry(self, **kw):
+        return {"type": "create_entry", **kw}
+
+    def async_abort(self, **kw):
+        return {"type": "abort", **kw}
+
+    def async_update_reload_and_abort(self, entry, *, data_updates):
+        entry.data.update(data_updates)
+        return {"type": "abort", "reason": "reauth_successful"}
+
+
+# Narrow interface doubles, not an installed HA Core.
+ha = module("homeassistant")
+ha.config_entries = module("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=Flow)
+module("homeassistant.core", HomeAssistant=object, callback=lambda fn: fn)
+module("homeassistant.const", CONF_CLIENT_ID="client_id")
+module("homeassistant.exceptions", ConfigEntryAuthFailed=AuthFailed, ConfigEntryNotReady=UpdateFailed)
+module("homeassistant.helpers")
+module("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: hass.session)
+module("homeassistant.helpers.update_coordinator", DataUpdateCoordinator=Coordinator, UpdateFailed=UpdateFailed)
+module("homeassistant.data_entry_flow", FlowResult=dict)
+module("voluptuous", Schema=lambda x: x, Required=lambda x, **kw: x, All=lambda *x: x, Range=lambda **kw: kw)
+
+PKG = "custom_components.bmw_motorrad_connectedride"
+integration = importlib.import_module(PKG)
+api = importlib.import_module(PKG + ".api")
+flowmod = importlib.import_module(PKG + ".config_flow")
+coordinator = importlib.import_module(PKG + ".coordinator")
+BASE = dict(client_id="synthetic-client", api_host="https://example.invalid", auth_host="https://example.invalid",
+            country="nl-NL", verify_ssl=True, poll_interval=300)
+BIKES = {"bikes": [{"itemId": "synthetic-bike", "name": "Test", "totalMileage": 12345}]}
+OLD = {"access_token": "old-access", "refresh_token": "old-refresh", "id_token": "old-id", "expires_in": 3600}
+NEW = {"access_token": "new-access", "refresh_token": "new-refresh", "id_token": "new-id", "expires_in": 3600}
+
+
+class Response:
+    def __init__(self, status, data):
+        self.status, self.data = status, data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def json(self, **kwargs):
+        if isinstance(self.data, Exception):
+            raise self.data
+        return self.data
+
+
+class Session:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def request(self, method, url, **kwargs):
+        self.calls.append((method, url, kwargs))
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return Response(*response)
+
+
+def client(session, callback=None, expired=False):
+    c = api.BMWMotorradApiClient(session, **{k: v for k,v in BASE.items() if k != "poll_interval"}, token_updated=callback)
+    token = api.TokenData.from_token_response(OLD)
+    if expired:
+        token.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    c.set_token(token)
+    return c
+
+
+def stored(expired=False):
+    return client(Session(), expired=expired).token.as_storage_dict()
+
+
+class ApiTests(IsolatedAsyncioTestCase):
+    async def test_unexpired_token_no_refresh(self):
+        s = Session((200, BIKES))
+        c = client(s)
+        self.assertEqual((await c.async_get_bikes())[0].bike_id, "synthetic-bike")
+        self.assertEqual(len(s.calls), 1)
+        self.assertEqual(s.calls[0][2]["headers"]["Authorization"], "Bearer old-access")
+
+    async def test_refresh_payload_rotation_and_restart(self):
+        records = []
+        s = Session((200, NEW), (200, BIKES))
+        c = client(s, records.append, expired=True)
+        await c.async_get_bikes()
+        self.assertEqual(s.calls[0][2]["data"], {"client_id": "synthetic-client", "refresh_token": "old-refresh", "grant_type": "refresh_token"})
+        self.assertEqual(records[0].refresh_token, "new-refresh")
+        saved = records[0].as_storage_dict()
+        restarted = client(Session((200, BIKES)))
+        restarted.set_token(api.TokenData.from_token_response(saved))
+        await restarted.async_get_bikes()
+        self.assertEqual(restarted.token.refresh_token, "new-refresh")
+
+    async def test_refresh_persisted_even_when_bikes_forbidden(self):
+        saved = []
+        s = Session((200, NEW), (403, {"detail": "sensitive"}))
+        c = client(s, saved.append, expired=True)
+        with self.assertRaises(api.BMWMotorradForbiddenError):
+            await c.async_get_bikes()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].refresh_token, "new-refresh")
+        self.assertEqual(len(s.calls), 2)
+
+    async def test_401_one_refresh_retry(self):
+        s = Session((401, {}), (200, NEW), (200, BIKES))
+        c = client(s)
+        await c.async_get_bikes()
+        self.assertEqual([x[0] for x in s.calls], ["GET", "POST", "GET"])
+        self.assertEqual(s.calls[-1][2]["headers"]["Authorization"], "Bearer new-access")
+
+    async def test_second_401_stops(self):
+        s = Session((401, {}), (200, NEW), (401, {}))
+        with self.assertRaises(api.BMWMotorradAuthError):
+            await client(s).async_get_bikes()
+        self.assertEqual(len(s.calls), 3)
+
+    async def test_403_does_not_refresh(self):
+        s = Session((403, {"detail": "secret"}))
+        with self.assertRaisesRegex(api.BMWMotorradForbiddenError, "403"):
+            await client(s).async_get_bikes()
+        self.assertEqual(len(s.calls), 1)
+
+    async def test_refresh_400_auth_error(self):
+        s = Session((400, {"error": "invalid_request", "secret": "never-log-me"}))
+        with self.assertRaises(api.BMWMotorradAuthError) as err:
+            await client(s, expired=True).async_get_bikes()
+        self.assertNotIn("never-log-me", str(err.exception))
+
+    async def test_refresh_503_is_transient(self):
+        s = Session((503, {}))
+        with self.assertRaises(api.BMWMotorradApiError) as err:
+            await client(s, expired=True).async_get_bikes()
+        self.assertNotIsInstance(err.exception, api.BMWMotorradAuthError)
+
+    async def test_missing_refresh_token(self):
+        c = client(Session(), expired=True)
+        c.token.refresh_token = None
+        with self.assertRaises(api.BMWMotorradAuthError):
+            await c.async_get_bikes()
+
+    async def test_refresh_without_rotated_value_preserves_old(self):
+        s = Session((200, {"access_token": "new", "expires_in": 3600}), (200, BIKES))
+        c = client(s, expired=True)
+        await c.async_get_bikes()
+        self.assertEqual(c.token.refresh_token, "old-refresh")
+
+    async def test_parallel_refresh_single_rotation(self):
+        s = Session((200, NEW))
+        c = client(s, expired=True)
+        stale = c.token
+        a, b = await asyncio.gather(c.async_refresh_token(stale_token=stale), c.async_refresh_token(stale_token=stale))
+        self.assertIs(a, b)
+        self.assertEqual(len(s.calls), 1)
+
+    async def test_request_conforms_to_device_doc(self):
+        s = Session((200, dict(device_code="synthetic-code", user_code="fake", verification_uri="https://example.invalid")),
+                    (200, NEW))
+        c = client(s)
+        code = await c.async_request_device_code()
+        await c.async_exchange_device_code(code.device_code, code.code_verifier)
+        p = s.calls[0][2]["data"]
+        self.assertEqual(p["scope"], "authenticate_user openid cardata:api:read")
+        self.assertEqual(p["response_type"], "device_code")
+        self.assertEqual(p["code_challenge"], c._generate_code_challenge(code.code_verifier))
+        self.assertNotIn("response_type", s.calls[1][2]["data"])
+
+    async def test_pending_no_token(self):
+        c = client(Session((400, {"error": "authorization_pending"})))
+        c.set_token(None)
+        with self.assertRaisesRegex(api.BMWDeviceCodeError, "authorization_pending"):
+            await c.async_exchange_device_code("code", "verifier")
+        self.assertIsNone(c.token)
+
+    async def test_safe_logging_and_repr(self):
+        c = client(Session((200, NEW), (403, {"secret": "private-bike-location"})), expired=True)
+        with self.assertLogs(api._LOGGER, level="DEBUG") as logs:
+            with self.assertRaises(api.BMWMotorradForbiddenError) as err:
+                await c.async_get_bikes()
+        combined = " ".join(logs.output) + str(err.exception) + repr(c.token)
+        for value in ("old-refresh", "new-refresh", "new-access", "new-id", "private-bike-location", "synthetic-client"):
+            self.assertNotIn(value, combined)
+
+    async def test_network_timeout(self):
+        c = client(Session(asyncio.TimeoutError()))
+        with self.assertRaisesRegex(api.BMWMotorradApiError, "timed out"):
+            await c.async_get_bikes()
+
+    async def test_non_json_error_no_raw_body(self):
+        c = client(Session((502, ValueError("private"))))
+        with self.assertRaisesRegex(api.BMWMotorradApiError, "502"):
+            await c.async_get_bikes()
+
+    async def test_invalid_motor_payload_not_fabricated(self):
+        c = client(Session((200, {"message": "unexpected"})))
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c.async_get_bikes()
+
+    def test_short_lived_token_not_extended(self):
+        token = api.TokenData.from_token_response({"access_token": "a", "expires_in": 10})
+        self.assertLess((token.expires_at-datetime.now(UTC)).total_seconds(), 10)
+
+
+class IntegrationTests(IsolatedAsyncioTestCase):
+    async def test_real_setup_callback_preserves_config_and_rotated_token(self):
+        entry = types.SimpleNamespace(data={**BASE, "token": stored(True), "other_setting": "keep"}, options={})
+        def update(e, *, data):
+            e.data = data
+        mgr = types.SimpleNamespace(async_update_entry=Mock(side_effect=update), async_forward_entry_setups=AsyncMock())
+        hass = types.SimpleNamespace(session=Session((200, NEW), (200, BIKES)), config_entries=mgr)
+        self.assertTrue(await integration.async_setup_entry(hass, entry))
+        self.assertEqual(entry.data["token"]["refresh_token"], "new-refresh")
+        self.assertEqual(entry.data["other_setting"], "keep")
+        mgr.async_update_entry.assert_called_once()
+        mgr.async_forward_entry_setups.assert_awaited_once()
+        self.assertIn("synthetic-bike", entry.runtime_data.coordinator.data)
+
+    async def test_coordinator_auth_failure_uses_native_exception(self):
+        e = types.SimpleNamespace(data=BASE, options={})
+        c = coordinator.BMWMotorradCoordinator(None, e, client(Session((400, {})), expired=True))
+        with self.assertRaises(AuthFailed):
+            await c._async_update_data()
+        self.assertIs(c.kwargs["config_entry"], e)
+
+    async def test_coordinator_403_is_update_failure(self):
+        e = types.SimpleNamespace(data=BASE, options={})
+        c = coordinator.BMWMotorradCoordinator(None, e, client(Session((403, {}))))
+        with self.assertRaises(UpdateFailed):
+            await c._async_update_data()
+
+    def make_flow(self, *responses, reauth=False):
+        f = flowmod.BMWMotorradConfigFlow()
+        f.hass = types.SimpleNamespace(session=Session(*responses))
+        if reauth:
+            f.target_entry = types.SimpleNamespace(data={**BASE, "token": stored(), "keep": True})
+        return f
+
+    CODE = (200, dict(device_code="code", user_code="fake", verification_uri="https://example.invalid", interval=1))
+
+    async def test_reauth_updates_same_entry_only_after_bike_check(self):
+        f = self.make_flow(self.CODE, (200, NEW), (200, BIKES), reauth=True)
+        result = await f.async_step_reauth(f.target_entry.data)
+        self.assertEqual(result["step_id"], "reauth_confirm")
+        result = await f.async_step_reauth_confirm({})
+        self.assertEqual(result["step_id"], "authorize")
+        f._next_poll = 0
+        result = await f.async_step_authorize({})
+        self.assertEqual(result["reason"], "reauth_successful")
+        self.assertTrue(f.target_entry.data["keep"])
+        self.assertEqual(f.target_entry.data["token"]["refresh_token"], "new-refresh")
+
+    async def test_reauth_403_keeps_existing_entry(self):
+        f = self.make_flow(self.CODE, (200, NEW), (403, {}), reauth=True)
+        await f.async_step_reauth(f.target_entry.data)
+        await f.async_step_reauth_confirm({})
+        f._next_poll = 0
+        result = await f.async_step_authorize({})
+        self.assertEqual(result["errors"]["base"], "forbidden")
+        self.assertEqual(f.target_entry.data["token"]["refresh_token"], "old-refresh")
+
+    async def test_setup_403_not_created(self):
+        f = self.make_flow(self.CODE, (200, NEW), (403, {}))
+        await f.async_step_user(BASE)
+        f._next_poll = 0
+        result = await f.async_step_authorize({})
+        self.assertEqual(result["type"], "form")
+        self.assertEqual(result["errors"]["base"], "forbidden")
+
+    async def test_pending_respects_interval(self):
+        f = self.make_flow(self.CODE)
+        await f.async_step_user(BASE)
+        result = await f.async_step_authorize({})
+        self.assertEqual(result["errors"]["base"], "authorization_pending")
+        self.assertEqual(len(f.hass.session.calls), 1)
+
+    async def test_transient_bike_retry_does_not_reexchange_spent_code(self):
+        f = self.make_flow(self.CODE, (200, NEW), (502, {}), (200, BIKES))
+        await f.async_step_user(BASE)
+        f._next_poll = 0
+        self.assertEqual((await f.async_step_authorize({}))["errors"]["base"], "cannot_connect")
+        self.assertEqual((await f.async_step_authorize({}))["type"], "create_entry")
+        self.assertEqual([c[0] for c in f.hass.session.calls], ["POST","POST","GET","GET"])
+
+
+class SourceTests(TestCase):
+    def test_sensor_precision_metadata_not_native_rounding(self):
+        import ast
+        tree = ast.parse(Path("custom_components/bmw_motorrad_connectedride/sensor.py").read_text())
+        d = {}
+        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+            kw = {k.arg: k.value for k in call.keywords}
+            if "key" in kw and "suggested_display_precision" in kw:
+                d[ast.literal_eval(kw["key"])] = ast.literal_eval(kw["suggested_display_precision"])
+        self.assertEqual(d, {"remaining_range": 0, "total_mileage": 0, "trip1": 0,
+                            "next_service_remaining_distance": 0, "tire_pressure_front": 1, "tire_pressure_rear": 1})
+
+    def test_translations_match(self):
+        root = Path("custom_components/bmw_motorrad_connectedride")
+        for p in (root/"strings.json", root/"translations/en.json", root/"translations/nl.json"):
+            d = json.loads(p.read_text())["config"]
+            self.assertIn("reauth_confirm", d["step"])
+            self.assertIn("forbidden", d["error"])
+
+class SecurityTests(TestCase):
+    def test_insecure_hosts_and_ssl_rejected(self):
+        for changes in ({"api_host": "http://example.invalid"}, {"auth_host": "https://u:p@example.invalid"}, {"verify_ssl": False}):
+            values = {k:v for k,v in BASE.items() if k != "poll_interval"}
+            values.update(changes)
+            with self.assertRaises(api.BMWMotorradApiError):
+                api.BMWMotorradApiClient(Session(), **values)
+
+    def test_entity_payload_not_exposed(self):
+        source = (Path(__file__).parents[1] / "custom_components/bmw_motorrad_connectedride/entity.py").read_text()
+        self.assertNotIn("ATTR_RAW", source)
+        self.assertNotIn("def extra_state_attributes", source)
+
+    def test_no_id_token_in_storage(self):
+        self.assertNotIn("id_token", api.TokenData.from_token_response(OLD).as_storage_dict())
+
+    def test_raw_response_discarded(self):
+        bike = api.BikeData.from_api({"itemId": "fake", "vin": "private", "secret": "private", "_version": 1})
+        self.assertEqual(bike.raw, {"_version": 1})
+        self.assertNotIn("private", repr(bike))

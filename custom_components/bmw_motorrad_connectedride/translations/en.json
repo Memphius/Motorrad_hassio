@@ -16,14 +16,24 @@
       "authorize": {
         "title": "Authorize device",
         "description": "Open {verification_uri_complete} (or {verification_uri}), enter the code {user_code} if needed, approve the device and submit again."
+      },
+      "reauth_confirm": {
+        "title": "Reconnect BMW Motorrad",
+        "description": "Authorize the same BMW account again. Existing entities and settings are retained."
       }
     },
     "error": {
       "cannot_connect": "Could not request a device code from BMW.",
-      "authorize_failed": "Device authorization was not completed or the Motorrad endpoint rejected the token."
+      "authorize_failed": "Device authorization was not completed or the Motorrad endpoint rejected the token.",
+      "authorization_rejected": "BMW rejected authorization. Check the client ID and CarData API subscription.",
+      "authorization_pending": "Authorize the device and wait the requested interval before submitting again.",
+      "forbidden": "BMW denied access to the motorcycle endpoint (403). Verify the ConnectedRide contract, CarData API subscription, account and region. Access to this endpoint is not guaranteed by a successful login.",
+      "no_bikes": "No motorcycles returned by BMW. Check the account and vehicle mapping."
     },
     "abort": {
-      "already_configured": "This client ID is already configured."
+      "already_configured": "This client ID is already configured.",
+      "authorization_expired": "Authorization expired or was denied. Start authorization again.",
+      "account_mismatch": "The BMW account does not match the existing entry."
     }
   },
   "entity": {

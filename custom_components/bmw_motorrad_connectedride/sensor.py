@@ -34,6 +34,7 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     ),
     BMWMotorradSensorDescription(
         key="remaining_range",
+        suggested_display_precision=0,
         name="Remaining range",
         icon="mdi:map-marker-distance",
         device_class=SensorDeviceClass.DISTANCE,
@@ -43,6 +44,7 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     ),
     BMWMotorradSensorDescription(
         key="total_mileage",
+        suggested_display_precision=0,
         name="Total mileage",
         icon="mdi:speedometer",
         device_class=SensorDeviceClass.DISTANCE,
@@ -52,6 +54,7 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     ),
     BMWMotorradSensorDescription(
         key="trip1",
+        suggested_display_precision=0,
         name="Trip 1",
         icon="mdi:road-variant",
         device_class=SensorDeviceClass.DISTANCE,
@@ -61,16 +64,20 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     ),
     BMWMotorradSensorDescription(
         key="tire_pressure_front",
+        suggested_display_precision=1,
         name="Tire pressure front",
         icon="mdi:gauge",
+        device_class=SensorDeviceClass.PRESSURE,
         native_unit_of_measurement=UnitOfPressure.BAR,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda bike: bike.tire_pressure_front_bar,
     ),
     BMWMotorradSensorDescription(
         key="tire_pressure_rear",
+        suggested_display_precision=1,
         name="Tire pressure rear",
         icon="mdi:gauge",
+        device_class=SensorDeviceClass.PRESSURE,
         native_unit_of_measurement=UnitOfPressure.BAR,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda bike: bike.tire_pressure_rear_bar,
@@ -85,6 +92,7 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     ),
     BMWMotorradSensorDescription(
         key="next_service_remaining_distance",
+        suggested_display_precision=0,
         name="Next service remaining distance",
         icon="mdi:wrench-outline",
         device_class=SensorDeviceClass.DISTANCE,

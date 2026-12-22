@@ -28,7 +28,7 @@ class BMWMotorradTracker(BMWMotorradEntity, TrackerEntity):
 
     @property
     def source_type(self):
-        return SourceType.GPS if self.bike.latitude is not None and self.bike.longitude is not None else None
+        return SourceType.GPS
 
 
 async def async_setup_entry(

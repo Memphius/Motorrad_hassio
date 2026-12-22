@@ -1,13 +1,17 @@
 {
   "domain": "bmw_motorrad_connectedride",
   "name": "BMW Motorrad ConnectedRide",
-  "codeowners": ["@MemphiusNL"],
+  "codeowners": [
+    "@Memphius"
+  ],
   "config_flow": true,
-  "documentation": "https://bmw-cardata.bmwgroup.com/customer/public/api-documentation",
+  "documentation": "https://github.com/Memphius/Motorrad_hassio",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/MemphiusNL/motorrad_hassio/issues",
-  "loggers": ["custom_components.bmw_motorrad_connectedride"],
+  "issue_tracker": "https://github.com/Memphius/Motorrad_hassio/issues",
+  "loggers": [
+    "custom_components.bmw_motorrad_connectedride"
+  ],
   "requirements": [],
-  "version": "0.1.4"
+  "version": "0.1.5"
 }

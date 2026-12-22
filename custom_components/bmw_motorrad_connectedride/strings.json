@@ -16,14 +16,24 @@
       "authorize": {
         "title": "Apparaat autoriseren",
         "description": "Open {verification_uri_complete} (of {verification_uri}), voer zo nodig de code {user_code} in, keur het apparaat goed en klik daarna opnieuw op verzenden."
+      },
+      "reauth_confirm": {
+        "title": "BMW Motorrad opnieuw verbinden",
+        "description": "Autoriseer hetzelfde BMW-account opnieuw. Bestaande entiteiten en instellingen blijven behouden."
       }
     },
     "error": {
       "cannot_connect": "Kon geen device code opvragen bij BMW.",
-      "authorize_failed": "Apparaatautorisatie is niet voltooid of het Motorrad-endpoint accepteerde het token niet."
+      "authorize_failed": "Apparaatautorisatie is niet voltooid of het Motorrad-endpoint accepteerde het token niet.",
+      "authorization_rejected": "BMW weigert autorisatie. Controleer de client-ID en het CarData API-abonnement.",
+      "authorization_pending": "Autoriseer het apparaat en wacht het gevraagde interval voordat je opnieuw bevestigt.",
+      "forbidden": "BMW weigert toegang tot het motorendpoint (403). Controleer ConnectedRide, het CarData API-abonnement, account en regio. Een geslaagde login garandeert geen toegang tot dit endpoint.",
+      "no_bikes": "BMW retourneert geen motoren. Controleer het account en de voertuigkoppeling."
     },
     "abort": {
-      "already_configured": "Deze client-ID is al geconfigureerd."
+      "already_configured": "Deze client-ID is al geconfigureerd.",
+      "authorization_expired": "Autorisatie is verlopen of geweigerd. Start de autorisatie opnieuw.",
+      "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie."
     }
   },
   "entity": {

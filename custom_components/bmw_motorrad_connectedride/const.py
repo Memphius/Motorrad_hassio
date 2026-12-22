@@ -25,6 +25,5 @@ BIKES_ENDPOINT_TMPL = "/v2/service/{country}/bmc-user-bikes"
 SCOPES = [
     "authenticate_user",
     "openid",
-    "cardata:streaming:read",
     "cardata:api:read",
 ]

@@ -4,7 +4,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
-from .const import ATTR_BIKE_ID, ATTR_RAW, DOMAIN
+from .const import DOMAIN
 
 
 class BMWMotorradEntity(CoordinatorEntity):
@@ -15,10 +15,12 @@ class BMWMotorradEntity(CoordinatorEntity):
     def __init__(self, coordinator, bike_id: str) -> None:
         super().__init__(coordinator)
         self._bike_id = bike_id
+        self._last_bike = coordinator.data[bike_id]
 
     @property
     def bike(self):
-        return self.coordinator.data[self._bike_id]
+        self._last_bike = (self.coordinator.data or {}).get(self._bike_id, self._last_bike)
+        return self._last_bike
 
     @property
     def bike_name(self) -> str:
@@ -57,21 +59,6 @@ class BMWMotorradEntity(CoordinatorEntity):
 
     @property
     def available(self) -> bool:
-        return self._bike_id in self.coordinator.data and self.coordinator.last_update_success
+        return self._bike_id in (self.coordinator.data or {}) and self.coordinator.last_update_success
 
-    @property
-    def extra_state_attributes(self) -> dict:
-        bike = self.bike
-        attrs = {
-            ATTR_BIKE_ID: self._bike_id,
-            ATTR_RAW: bike.raw,
-        }
-
-        if bike.vin:
-            attrs["vin"] = bike.vin
-        if bike.type_key:
-            attrs["type_key"] = bike.type_key
-        if bike.color:
-            attrs["color"] = bike.color
-
-        return attrs
+    # Do not expose raw API responses, VIN or duplicate GPS data in recorder.

@@ -91,9 +91,9 @@ De integratie vraagt data op uit de BMW Motorrad API en zet deze om naar Home As
 - herlaad of herstart Home Assistant
 
 ### Token- of autorisatiefout
-- verwijder de integratie
-- voeg hem opnieuw toe
-- doorloop de device-code flow opnieuw
+- gebruik de herauthenticatiemelding in Instellingen → Apparaten & diensten
+- doorloop de device-code flow met hetzelfde BMW-account
+- bestaande entiteiten en instellingen blijven behouden
 
 ### Logs bekijken
 Ga naar:
@@ -118,3 +118,20 @@ Dat is de schoonste manier om entitynamen en devices opnieuw op te bouwen.
 
 Dit project is niet officieel gelieerd aan BMW of BMW Motorrad.
 Gebruik op eigen risico.
+
+## 0.1.5 – authenticatie, privacy en weergave
+
+- Vernieuwde toegangstokens én refresh-tokens worden direct in de bestaande config entry opgeslagen, ook als de daaropvolgende motoruitlezing mislukt. Daarmee blijft tokenrotatie behouden na herstart.
+- Device-code en token-refresh gebruiken de gedocumenteerde CarData-formulierparameters; alleen API-leesrechten worden aangevraagd (geen streaming voor Motorrad).
+- Home Assistant herauthenticatie ondersteunt behoud van de entry en bestaande entity-ID's. HTTP 401 krijgt maximaal één refresh en retry. HTTP 403 wordt apart behandeld als toegangsweigering, niet als reden om eindeloos tokens te vernieuwen.
+- Controleer bij 403 de juiste BMW ID, de primaire voertuigkoppeling, actief ConnectedRide en CarData API-subscriptie **vóór** apparaatregistratie. De bestaande Motorrad-portalroute blijft behouden: BMW documenteert CarData-authenticatie, maar toegang tot deze specifieke portalroute is nog niet live bevestigd. De officiële CarData REST API vereist afzonderlijke veldmapping en validatie voor motorfietsen.
+- Logs bevatten geen tokenwaarden, client-ID, device codes of ruwe API-responses meer. Deel ook geen eerdere logs zonder redactie. Overweeg herautorisatie als eerdere logs tokens bevatten.
+- De standaardweergave is één decimaal voor bandenspanning en nul voor afstanden, zonder meetwaarden te wijzigen. Eigen HA-weergave-instellingen blijven leidend.
+- Installatie vereist een herstart van HA Core om gewijzigde Python-code te laden.
+- Officiële BMW-documentatie: https://bmw-cardata.bmwgroup.com/customer/public/api-documentation
+
+### Privacy en beveiliging
+- Het ongebruikte ID-token wordt niet meer opgeslagen bij nieuwe autorisatie of tokenvernieuwing. TLS-verificatie verplicht; alleen HTTPS-hosts zonder credentials in de URL. Gebruik de standaard BMW-hosts.
+- Ruwe API-responses worden niet meer als entity-attributen opgeslagen. Het VIN blijft lokaal in apparaatregistratie en de locatie blijft beschikbaar via de tracker. Eerder opgeslagen recorderdata wordt niet automatisch verwijderd.
+- Ontbrekende brandstof-, bandenspannings- en servicegegevens worden onbekend in plaats van onterecht een waarschuwing of geruststelling; exact 0 km tot service telt als service binnenkort.
+- Bewaar configuratie en back-ups privé. Zet nooit OAuth-tokens, device codes of HA-configuratie in Git.

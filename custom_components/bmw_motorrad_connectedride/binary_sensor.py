@@ -14,7 +14,7 @@ from .models import BikeData
 
 @dataclass(frozen=True, kw_only=True)
 class BMWMotorradBinarySensorDescription(BinarySensorEntityDescription):
-    value_fn: Callable[[BikeData], bool]
+    value_fn: Callable[[BikeData], bool | None]
 
 
 BINARY_SENSORS: tuple[BMWMotorradBinarySensorDescription, ...] = (
@@ -22,25 +22,25 @@ BINARY_SENSORS: tuple[BMWMotorradBinarySensorDescription, ...] = (
         key="low_fuel",
         name="Low fuel",
         icon="mdi:fuel-alert",
-        value_fn=lambda bike: (bike.fuel_level or 0) <= 20,
+        value_fn=lambda bike: None if bike.fuel_level is None else bike.fuel_level <= 20,
     ),
     BMWMotorradBinarySensorDescription(
         key="front_tire_pressure_low",
         name="Front tire pressure low",
         icon="mdi:car-tire-alert",
-        value_fn=lambda bike: (bike.tire_pressure_front_bar or 0) < 2.0,
+        value_fn=lambda bike: None if bike.tire_pressure_front_bar is None else bike.tire_pressure_front_bar < 2.0,
     ),
     BMWMotorradBinarySensorDescription(
         key="rear_tire_pressure_low",
         name="Rear tire pressure low",
         icon="mdi:car-tire-alert",
-        value_fn=lambda bike: (bike.tire_pressure_rear_bar or 0) < 2.3,
+        value_fn=lambda bike: None if bike.tire_pressure_rear_bar is None else bike.tire_pressure_rear_bar < 2.3,
     ),
     BMWMotorradBinarySensorDescription(
         key="service_due_soon",
         name="Service due soon",
         icon="mdi:wrench",
-        value_fn=lambda bike: (bike.next_service_remaining_distance_km or 999999) < 1000,
+        value_fn=lambda bike: None if bike.next_service_remaining_distance_km is None else bike.next_service_remaining_distance_km < 1000,
     ),
 )
 
@@ -55,7 +55,7 @@ class BMWMotorradBinarySensor(BMWMotorradEntity, BinarySensorEntity):
         self._attr_suggested_object_id = f"{self.bike_slug}_{description.key}"
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self.bike)
 
 

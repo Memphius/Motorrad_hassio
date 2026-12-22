@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -23,7 +23,7 @@ def _div_1000(value: int | float | None) -> float | None:
 class BikeData:
     bike_id: str
     name: str | None
-    vin: str | None
+    vin: str | None = field(repr=False)
     type_key: str | None
     color: str | None
     fuel_level: int | float | None
@@ -39,9 +39,9 @@ class BikeData:
     next_service_due_date: datetime | None
     last_connected_time: datetime | None
     last_activated_time: datetime | None
-    latitude: float | None
-    longitude: float | None
-    raw: dict[str, Any]
+    latitude: float | None = field(repr=False)
+    longitude: float | None = field(repr=False)
+    raw: dict[str, Any] = field(repr=False)
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> "BikeData":
@@ -75,5 +75,5 @@ class BikeData:
             last_activated_time=_ts_to_dt(data.get("lastActivatedTime")),
             latitude=data.get("lastConnectedLat"),
             longitude=data.get("lastConnectedLon"),
-            raw=data,
+            raw={"_version": data.get("_version")},
         )

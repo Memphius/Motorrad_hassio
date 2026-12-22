@@ -4,10 +4,11 @@ from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_CLIENT_ID
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import BMWMotorradApiClient, TokenData
+from .api import BMWMotorradApiClient, BMWMotorradApiError, TokenData
 from .const import (
     CONF_API_HOST,
     CONF_AUTH_HOST,
@@ -27,17 +28,32 @@ class RuntimeData:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     session = async_get_clientsession(hass)
-    client = BMWMotorradApiClient(
-        session,
-        client_id=entry.data[CONF_CLIENT_ID],
-        api_host=entry.data[CONF_API_HOST],
-        auth_host=entry.data[CONF_AUTH_HOST],
-        country=entry.data[CONF_COUNTRY],
-        verify_ssl=entry.data[CONF_VERIFY_SSL],
-    )
+    @callback
+    def persist_token(token: TokenData) -> None:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "token": token.as_storage_dict()}
+        )
+
+    try:
+        client = BMWMotorradApiClient(
+            session,
+            client_id=entry.data[CONF_CLIENT_ID],
+            api_host=entry.data[CONF_API_HOST],
+            auth_host=entry.data[CONF_AUTH_HOST],
+            country=entry.data[CONF_COUNTRY],
+            verify_ssl=entry.data[CONF_VERIFY_SSL],
+            token_updated=persist_token,
+        )
+    except BMWMotorradApiError as err:
+        raise ConfigEntryNotReady(str(err)) from None
 
     if token_data := entry.data.get("token"):
-        client.set_token(TokenData.from_token_response(token_data))
+        try:
+            client.set_token(TokenData.from_token_response(token_data))
+        except BMWMotorradApiError:
+            raise ConfigEntryAuthFailed("Stored BMW token is invalid") from None
+    else:
+        raise ConfigEntryAuthFailed("No stored BMW token")
 
     coordinator = BMWMotorradCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
