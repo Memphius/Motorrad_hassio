@@ -456,3 +456,26 @@ class CardataProbeTests(IsolatedAsyncioTestCase):
         self.assertEqual(r["result"], "basic_authorization_or_quota")
         self.assertEqual(r["requests"], 3)
         self.assertEqual(r["motorcycles"], 1)
+
+    async def test_wrapped_normalized_motor_brand(self):
+        c = self.make_client((200, self.MAPPING), (200, {"basicData":{"brand":"BMW MOTORRAD","modelName":"private-model"}}), (200, {"containers":[]}))
+        r = await c.async_probe_cardata()
+        self.assertEqual(r["basic_brand"], "BMW_MOTORRAD")
+        self.assertEqual(r["basic_shape"], "object:basicData")
+        self.assertEqual(r["basic_known_fields"], "brand,modelName")
+        self.assertEqual(r["motorcycles"], 1)
+        self.assertEqual(r["result"], "no_active_container")
+        self.assertNotIn("private-model", repr(r))
+
+    async def test_explicit_report_logs_only_safe_values(self):
+        f = flowmod.BMWMotorradConfigFlow()
+        f._client = self.make_client((200, self.MAPPING), (200, {"brand":"SECRET-BRAND","modelName":"SECRET-MODEL","SECRET-KEY":"SECRET-VALUE"}))
+        with self.assertLogs(flowmod._LOGGER, level="WARNING") as logs:
+            result = await f.async_step_cardata_probe({})
+        msg = " ".join(logs.output)
+        self.assertIn("CarData diagnostic (read-only)", msg)
+        self.assertIn("no_motorcycle_confirmed", msg)
+        self.assertIn("brand,modelName", msg)
+        for private in (self.VIN, "SECRET-BRAND", "SECRET-MODEL", "SECRET-KEY", "SECRET-VALUE", "old-access"):
+            self.assertNotIn(private, msg)
+            self.assertNotIn(private, repr(result))

@@ -38,7 +38,7 @@
       "already_configured": "This client ID is already configured.",
       "authorization_expired": "Authorization expired or was denied. Start authorization again.",
       "account_mismatch": "The BMW account does not match the existing entry.",
-      "cardata_probe_complete": "Diagnostic finished, integration unchanged.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; result: {result}."
+      "cardata_probe_complete": "Diagnostic finished, integration unchanged.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; brand: {basic_brand}; shape: {basic_shape}; known fields: {basic_known_fields}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; result: {result}."
     }
   },
   "entity": {

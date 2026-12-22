@@ -138,3 +138,6 @@ Gebruik op eigen risico.
 
 ## 0.1.6 – diagnostische kandidaat
 Bij HTTP 403 tijdens aanmelding biedt HA een expliciete eenmalige, alleen-lezen test van de officiële CarData API. Maximaal zes REST-aanroepen, geen automatische polling, geen containercreatie, geen wijzigingen aan bestaande entries. De test toont alleen HTTP-statussen en aantallen; geen VIN, tokens, locatie of meetwaarden. Er wordt alleen telemetrie geprobeerd voor een als BMW Motorrad herkend primair voertuig, met een bestaande actieve container. Een lege containerlijst is geen bewijs dat telemetrie onmogelijk is. De test is nog geen vervangende data-integratie. CarData heeft een limiet van 50 requests per dag.
+
+## 0.1.7 – diagnostische weergave
+De eenmalige, alleen-lezen CarData-proef meldt een geredigeerde samenvatting ook in Core-logs op WARNING-niveau, zodat een ontbrekende frontendvertaling het resultaat niet verbergt. Bij basisgegevens worden alleen bekende schema-veldnamen en vaste merkclassificaties getoond, geen modelwaarden, VIN, ruwe antwoorden, locatie, tokens of client-ID. Herkent expliciet BMW Motorrad ook bij andere hoofdletters en bekende respons-wrappers. Geen periodieke CarData-polling of wijzigingen aan containers.

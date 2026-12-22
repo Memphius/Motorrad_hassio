@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -22,6 +23,9 @@ from .const import (
     CONF_API_HOST, CONF_AUTH_HOST, CONF_COUNTRY, CONF_POLL_INTERVAL, CONF_VERIFY_SSL,
     DEFAULT_API_HOST, DEFAULT_AUTH_HOST, DEFAULT_COUNTRY, DEFAULT_POLL_INTERVAL, DOMAIN,
 )
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -169,5 +173,8 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="authorization_expired")
         self._probe_started = True
         report = await self._client.async_probe_cardata()
+        # Explicit one-shot diagnostic, available even without debug mode.
+        # The report consists only of controlled labels, known schema keys and counts.
+        _LOGGER.warning("CarData diagnostic (read-only): %s", report)
         return self.async_abort(reason="cardata_probe_complete",
                                 description_placeholders={key: str(value) for key, value in report.items()})

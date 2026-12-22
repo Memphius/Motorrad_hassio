@@ -287,7 +287,9 @@ class BMWMotorradApiClient:
         """One bounded, read-only diagnosis; never return a VIN or response value."""
         report: dict[str, int | str] = {
             "mapping_http": "not_tested", "mapped": 0, "primary": 0,
-            "basic_http": "not_tested", "motorcycles": 0,
+            "basic_http": "not_tested", "basic_brand": "not_tested",
+            "basic_shape": "not_tested", "basic_known_fields": "not_tested",
+            "motorcycles": 0,
             "containers_http": "not_tested", "telematics_http": "not_tested",
             "telematics_fields": 0, "requests": 0, "result": "not_tested",
         }
@@ -328,11 +330,39 @@ class BMWMotorradApiClient:
                 return report
             motors = []
             basic_statuses = []
+            basic_brands = []
+            basic_shapes = []
+            basic_fields = []
             for vin in primary[:3]:
                 status, basic = await get(f"/customers/vehicles/{vin}/basicData")
                 basic_statuses.append(str(status))
-                if status == 200 and isinstance(basic, dict) and basic.get("brand") == "BMW Motorrad":
-                    motors.append(vin)
+                if status == 200:
+                    shape = "object" if isinstance(basic, dict) else "array" if isinstance(basic, list) else "other"
+                    if isinstance(basic, list) and len(basic) == 1 and isinstance(basic[0], dict):
+                        basic = basic[0]
+                    if isinstance(basic, dict):
+                        for wrapper in ("basicData", "vehicleData", "vehicle"):
+                            if isinstance(basic.get(wrapper), dict) and "brand" not in basic:
+                                basic = basic[wrapper]
+                                shape += ":" + wrapper
+                                break
+                    brand = basic.get("brand") if isinstance(basic, dict) else None
+                    normalized = re.sub(r"[^a-z0-9]", "", brand.lower()) if isinstance(brand, str) else ""
+                    # Only emit fixed classifications and known schema keys.
+                    category = {"bmwmotorrad": "BMW_MOTORRAD", "motorrad": "MOTORRAD",
+                                "bmw": "BMW", "bmwi": "BMWi", "mini": "MINI",
+                                "rollsroyce": "ROLLS_ROYCE", "toyotasupra": "TOYOTA_SUPRA"}.get(
+                                    normalized, "other" if brand else "missing")
+                    fields = ",".join(key for key in ("brand", "series", "modelName", "modelKey", "bodyType", "propulsionType",
+                        "manufacturer", "vehicleType") if isinstance(basic, dict) and key in basic) or "none"
+                    basic_brands.append(category)
+                    basic_shapes.append(shape)
+                    basic_fields.append(fields)
+                    report["basic_brand"] = ";".join(basic_brands)
+                    report["basic_shape"] = ";".join(basic_shapes)
+                    report["basic_known_fields"] = ";".join(basic_fields)
+                    if category in ("BMW_MOTORRAD", "MOTORRAD"):
+                        motors.append(vin)
                 if status in (401, 429):
                     report["basic_http"] = ",".join(basic_statuses)
                     report["motorcycles"] = len(motors)
