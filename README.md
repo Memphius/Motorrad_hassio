@@ -3,6 +3,27 @@
 
 An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. The 0.1.9.7 test series is in live validation; 0.2.0 is the planned first stable release.
 
+## License and credits
+
+The project's own software and documentation are released under the [MIT License](LICENSE)
+(Copyright (c) 2026 Memphius). Third-party works are **not relicensed** under MIT:
+
+| Material | Author / source | License |
+| --- | --- | --- |
+| R 1300 GS model reference photo | Herodotptlomeu, [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:BMW_R1300GS_-_Barcelona_1.jpg) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| CE 04 model reference photo | AuHaidhausen, [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:BMW_CE_04_in_Munich.jpg) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| CloudSync field and refresh implementation references | [perstromqvist/bmw-ce04-ha](https://github.com/perstromqvist/bmw-ce04-ha) | [MIT](https://github.com/perstromqvist/bmw-ce04-ha/blob/main/LICENSE) |
+| CarData schema and catalogue references | [JustChr/BavarianData](https://github.com/JustChr/BavarianData) | [MIT](https://github.com/JustChr/BavarianData/blob/main/LICENSE) (upstream software; no claim over BMW-owned material) |
+
+See the [third-party notices](custom_components/bmw_motorrad_connectedride/THIRD_PARTY_NOTICES.md)
+for the complete upstream MIT notices and scope of use, and the
+[photo credits](custom_components/bmw_motorrad_connectedride/images/CREDITS.md)
+for the image-specific conditions. Both notices are included inside the
+integration directory so HACS installations retain them. Resized reference
+images are illustrative, not VIN-specific. The on-demand BMW vehicle image
+is not bundled or licensed by this project. BMW trademarks and data remain
+subject to their respective rights and terms; no affiliation is implied.
+
 ## Requirements
 
 - Home Assistant (tested live on the owner's installation; full minimum-version validation is pending).
