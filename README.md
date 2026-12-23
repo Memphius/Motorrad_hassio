@@ -70,3 +70,46 @@ Run `python -m unittest discover -s tests -v` with aiohttp installed. Tests use 
 Source: [BMW CarData API documentation](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation) and [BMW Motorrad CarData](https://www.bmw-motorrad.nl/nl/service/bmw-motorrad-cardata.html). The descriptor selection is a test set; a complete Motorrad-specific catalogue is not yet validated. The artwork is an original generic motorcycle illustration.
 
 Report issues via [GitHub Issues](https://github.com/Memphius/Motorrad_hassio/issues). Include the integration version and redacted diagnostic summary, not tokens, VINs or location.
+
+### 0.1.9.3 test build — CloudSync and motorcycle models
+
+With a verified CarData profile, CloudSync is now the primary source (one bike
+GET per update; minimum interval one hour). On a failed read, the existing
+CarData container is the fallback; no new containers or motorcycle commands.
+Only one exact VIN/SHA-256 match is accepted. The existing device and entity
+identifiers are preserved. A source sensor indicates which API supplied the
+snapshot. Missing fields are unavailable rather than replaced with assumed
+values. CloudSync's last connection is a Bluetooth connection timestamp, not
+a live GPS measurement or a guarantee of freshly uploaded data. CarData's
+measurement timestamp is not repurposed as a CloudSync timestamp.
+
+New entities include connected distance/duration, charging time (where
+supported), model, type code, color code, data source, and a model-reference
+image for supported catalog entries. Electric fields are gated conservatively:
+a combustion motorcycle can also return an energyLevel value. Recorded ride
+history is not yet enabled in normal polling (no matched rides in the initial
+live test).
+
+Field reference and inspiration: [bmw-ce04-ha](https://github.com/perstromqvist/bmw-ce04-ha)
+([field reference](https://github.com/perstromqvist/bmw-ce04-ha/blob/main/custom_components/bmw_ce04/docs/cloudsync_fields.md)).
+Model codes are cross-referenced against the
+[BMW CE 04 price list](https://www.press.bmwgroup.com/italy/article/attachment/T0448265IT/633866),
+[BMW R 1300 GS service documentation](https://static.nhtsa.gov/odi/rcl/2024/RCRIT-24E029-6075.pdf)
+and [parts catalogue](https://gsservice-srl.com/en/catalog/).
+Exact code matches only; unrecognised models are not assigned a guessed photo.
+The model catalogue does not guarantee telemetry support on every variant.
+
+#### Model reference photo credits
+
+Images are stored locally, not fetched at runtime. These are representative
+photos of the model, not the owner's specific bike or paint option. The photos
+retain their individual licenses, separate from the software license.
+
+- R 1300 GS: [BMW R1300GS – Barcelona 1](https://commons.wikimedia.org/wiki/File:BMW_R1300GS_-_Barcelona_1.jpg),
+  Herodotptlomeu, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+  Wikimedia's resized JPEG, otherwise unmodified.
+- CE 04: [BMW CE 04 in Munich](https://commons.wikimedia.org/wiki/File:BMW_CE_04_in_Munich.jpg),
+  AuHaidhausen, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Wikimedia's resized JPEG, otherwise unmodified.
+
+No BMW press photos or app artwork have been redistributed.

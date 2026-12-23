@@ -43,6 +43,9 @@ class BikeData:
     longitude: float | None = field(repr=False)
     raw: dict[str, Any] = field(repr=False)
 
+    source: str = "legacy"
+    total_connected_duration_s: float | None = None
+    charging_time_min: float | None = None
     fuel_liters: float | None = None
     battery_voltage: float | None = None
     coolant_temperature: float | None = None

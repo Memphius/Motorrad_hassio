@@ -605,13 +605,14 @@ class CardataRuntimeTests(IsolatedAsyncioTestCase):
         self.assertEqual(sum(call[0]=="POST" for call in c._session.calls), 1)
 
     async def test_coordinator_cardata_min_hour_and_refresh_only(self):
-        c = self.make_client((200, {"telematicData":{api.cardata.DISTANCE:{"value":"123","unit":"km"}}}))
+        c = self.make_client((403, {}), (200, {"telematicData":{api.cardata.DISTANCE:{"value":"123","unit":"km"}}}))
         p = api.cardata.Profile(self.VIN,"Test Bike",None,"private-container")
         e = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
         co = coordinator.BMWMotorradCoordinator(None,e,c)
         self.assertEqual(co.kwargs["update_interval"],timedelta(hours=1))
         self.assertEqual((await co._async_update_data())[self.VIN].total_mileage_km,123)
-        self.assertEqual(len(c._session.calls),1)
+        self.assertEqual(len(c._session.calls),2)
+        self.assertIn("cloudsync", c._session.calls[0][1])
 
     async def test_401_refresh_persists_and_retries_once(self):
         saved=[]
@@ -778,3 +779,59 @@ class CloudSyncProbeTests(IsolatedAsyncioTestCase):
         r = await c.async_probe_cloudsync(self.profile())
         self.assertEqual(r["result"], "unsupported_profile")
         self.assertEqual(len(c._session.calls), 0)
+
+
+class CloudSyncRuntimeTests(IsolatedAsyncioTestCase):
+    VIN = CloudSyncProbeTests.VIN
+    make_client = CloudSyncProbeTests.make_client
+    profile = CloudSyncProbeTests.profile
+
+    async def test_cloudsync_primary_and_identity_preserved(self):
+        p = api.cardata.Profile(self.VIN, "Existing name", "0M21", "private-container")
+        c = self.make_client((200, {"items": [{"vin": self.VIN, "name": "other name",
+             "totalMileage": 12345000, "fuelLevel": 42, "energyLevel": 99,
+             "trip1": 201000, "tirePressureFront": 2.4, "tirePressureRear": 2.9,
+             "totalConnectedDuration": 3600, "totalConnectedDistance": 125000,
+             "lastConnectedTime": 1700000000, "lastActivatedTime": 0,
+             "lastConnectedLat": 51.0, "lastConnectedLon": 4.0, "color": "P0TEST"}]}))
+        e = types.SimpleNamespace(data={**BASE, "cardata_profile": p.storage()}, options={})
+        co = coordinator.BMWMotorradCoordinator(None,e,c)
+        bike = (await co._async_update_data())[self.VIN]
+        self.assertEqual((bike.name, bike.source, bike.total_mileage_km), ("Existing name", "CloudSync", 12345))
+        self.assertEqual((bike.fuel_level, bike.energy_level, bike.trip1_km), (42, None, 201))
+        self.assertEqual((bike.total_connected_duration_s, bike.total_connected_distance_km), (3600, 125))
+        self.assertEqual((bike.tire_pressure_front_bar, bike.tire_pressure_rear_bar), (2.4, 2.9))
+        self.assertEqual((bike.latitude, bike.longitude), (51, 4))
+        self.assertIsNone(bike.data_timestamp)
+        self.assertIsNone(bike.last_activated_time)
+        self.assertEqual(bike.last_connected_time.timestamp(), 1700000000)
+        self.assertEqual(bike.raw, {})
+        self.assertEqual(len(c._session.calls), 1)
+
+    async def test_reject_duplicate_and_unmatched(self):
+        for rows in ([{"vin": "other", "fuelLevel": 80}], [{"vin": self.VIN}]*2):
+            c = self.make_client((200, {"items": rows}))
+            with self.assertRaises(api.BMWMotorradApiError):
+                await c.async_get_cloudsync_bike(self.profile())
+            self.assertEqual(len(c._session.calls), 1)
+
+    def test_electric_and_bad_values(self):
+        p = api.cardata.Profile(self.VIN, "Test", "0C51", "private-container")
+        b = api.cloudsync.parse(p, {"energyLevel": 80, "fuelLevel": 80,
+            "remainingRangeElectric": 110000, "chargingTimeEstimationElectric": 45,
+            "lastConnectedTime": 10**30, "lastConnectedLat": 92, "lastConnectedLon": 4,
+            "tirePressureFront": True, "totalMileage": -1, "color": "../../private"})
+        self.assertEqual((b.energy_level, b.fuel_level, b.remaining_range_electric_km, b.charging_time_min), (80,None,110,45))
+        for value in (b.last_connected_time, b.latitude, b.longitude, b.tire_pressure_front_bar, b.total_mileage_km, b.color):
+            self.assertIsNone(value)
+
+    def test_catalogue_exact_match_and_photo_assets(self):
+        catalog = importlib.import_module(PKG + ".motorcycles")
+        self.assertEqual(catalog.lookup("0m21").name, "R 1300 GS")
+        self.assertTrue(catalog.lookup("0C51").electric)
+        self.assertIsNone(catalog.lookup("0M21-extra"))
+        for model in set(catalog.MODELS.values()):
+            if model.photo:
+                self.assertTrue(model.author and model.license)
+                photo = Path("custom_components/bmw_motorrad_connectedride/images") / model.photo
+                self.assertTrue(photo.read_bytes().startswith(b"\xff\xd8"))

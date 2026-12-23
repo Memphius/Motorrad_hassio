@@ -84,7 +84,7 @@
         "name": "Letzte Verbindung"
       },
       "last_activated_time": {
-        "name": "Letzte Aktivierung"
+        "name": "Letzte Kartenaktivierung"
       },
       "fuel_liters": {
         "name": "Kraftstoffmenge"
@@ -115,6 +115,27 @@
       },
       "tire_pressure_rear_right": {
         "name": "Reifendruck hinten rechts"
+      },
+      "total_connected_distance": {
+        "name": "Verbundene Fahrstrecke"
+      },
+      "total_connected_duration": {
+        "name": "Verbundene Fahrzeit"
+      },
+      "charging_time": {
+        "name": "Verbleibende Ladezeit"
+      },
+      "model": {
+        "name": "Motorradmodell"
+      },
+      "type_code": {
+        "name": "Typcode"
+      },
+      "color_code": {
+        "name": "Farbcode"
+      },
+      "data_source": {
+        "name": "Datenquelle"
       }
     },
     "binary_sensor": {
@@ -134,6 +155,11 @@
     "device_tracker": {
       "tracker": {
         "name": "Letzter Standort"
+      }
+    },
+    "image": {
+      "model_photo": {
+        "name": "Modellreferenzfoto"
       }
     }
   },

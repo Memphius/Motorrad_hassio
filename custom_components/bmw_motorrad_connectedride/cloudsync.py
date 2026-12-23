@@ -1,4 +1,4 @@
-"""One-shot CloudSync schema discovery, with no raw telemetry retained or logged."""
+"""Validated CloudSync reads; no raw telemetry retained or logged."""
 from __future__ import annotations
 
 import hashlib
@@ -58,3 +58,61 @@ def status(item: dict, field: str, bounds: tuple[float, float]) -> str:
         return "present" if math.isfinite(value) and bounds[0] <= value <= bounds[1] else "invalid"
     except (ValueError, OverflowError):
         return "invalid"
+
+
+def parse(profile, item: dict):
+    """Parse only documented fields from the uniquely matched motorcycle."""
+    from datetime import UTC, datetime
+    from .models import BikeData
+    from .motorcycles import lookup
+
+    def num(key):
+        return item[key] if status(item, key, BIKE_FIELDS[key]) == "present" else None
+
+    def km(key):
+        value = num(key)
+        return value / 1000 if value is not None else None
+
+    def time(key):
+        value = num(key)
+        if value is None:
+            return None
+        try:
+            result = datetime.fromtimestamp(value / 1000 if value > 10_000_000_000 else value, UTC)
+            return result if 2000 <= result.year <= 2100 else None
+        except (ValueError, OverflowError, OSError):
+            return None
+
+    # Retain the CarData name and VIN so existing registry IDs do not change.
+    type_key = profile.model_key
+    reported = item.get("typeKey")
+    if type_key is None and isinstance(reported, str) and lookup(reported):
+        type_key = reported.upper()
+    model = lookup(type_key)
+    # A non-null energyLevel also occurs on confirmed combustion motorcycles.
+    electric = model is not None and model.electric
+    if model is None:
+        electric = num("remainingRangeElectric") is not None and num("chargingTimeEstimationElectric") is not None
+    lat, lon = num("lastConnectedLat"), num("lastConnectedLon")
+    if lat is None or lon is None or (lat == 0 and lon == 0):
+        lat = lon = None
+    color = item.get("color")
+    import re
+    if not isinstance(color, str) or not re.fullmatch(r"[A-Z0-9]{3,8}", color):
+        color = None
+    return BikeData(
+        bike_id=profile.vin, vin=profile.vin, name=profile.name, type_key=type_key, color=color,
+        fuel_level=None if electric else num("fuelLevel"),
+        energy_level=num("energyLevel") if electric else None,
+        remaining_range_km=km("remainingRange"),
+        remaining_range_electric_km=km("remainingRangeElectric") if electric else None,
+        total_mileage_km=km("totalMileage"), trip1_km=km("trip1"),
+        total_connected_distance_km=km("totalConnectedDistance"),
+        total_connected_duration_s=num("totalConnectedDuration"),
+        next_service_remaining_distance_km=km("nextServiceRemainingDistance"),
+        tire_pressure_front_bar=num("tirePressureFront"), tire_pressure_rear_bar=num("tirePressureRear"),
+        next_service_due_date=time("nextServiceDueDate"), last_connected_time=time("lastConnectedTime"),
+        last_activated_time=time("lastActivatedTime"), latitude=lat, longitude=lon, raw={},
+        source="CloudSync",
+        charging_time_min=num("chargingTimeEstimationElectric") if electric else None,
+    )

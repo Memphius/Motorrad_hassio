@@ -84,7 +84,7 @@
         "name": "Last connected"
       },
       "last_activated_time": {
-        "name": "Last activated"
+        "name": "Last map activation"
       },
       "fuel_liters": {
         "name": "Fuel volume"
@@ -115,6 +115,27 @@
       },
       "tire_pressure_rear_right": {
         "name": "Tire pressure rear right"
+      },
+      "total_connected_distance": {
+        "name": "Connected riding distance"
+      },
+      "total_connected_duration": {
+        "name": "Connected riding duration"
+      },
+      "charging_time": {
+        "name": "Remaining charging time"
+      },
+      "model": {
+        "name": "Motorcycle model"
+      },
+      "type_code": {
+        "name": "Type code"
+      },
+      "color_code": {
+        "name": "Color code"
+      },
+      "data_source": {
+        "name": "Data source"
       }
     },
     "binary_sensor": {
@@ -134,6 +155,11 @@
     "device_tracker": {
       "tracker": {
         "name": "Last location"
+      }
+    },
+    "image": {
+      "model_photo": {
+        "name": "Model reference photo"
       }
     }
   },

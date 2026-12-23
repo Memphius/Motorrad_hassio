@@ -34,7 +34,17 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
 
     async def _async_update_data(self) -> dict[str, object]:
         try:
-            bikes = [await self.client.async_get_cardata_bike(self.profile)] if self.profile else await self.client.async_get_bikes()
+            if self.profile:
+                try:
+                    bike = await self.client.async_get_cloudsync_bike(self.profile)
+                except BMWMotorradAuthError:
+                    raise
+                except BMWMotorradApiError:
+                    _LOGGER.debug("CloudSync unavailable; using CarData")
+                    bike = await self.client.async_get_cardata_bike(self.profile)
+                bikes = [bike]
+            else:
+                bikes = await self.client.async_get_bikes()
         except BMWMotorradAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from None
         except BMWMotorradApiError as err:

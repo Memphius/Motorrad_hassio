@@ -5,6 +5,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
 from .const import DOMAIN
+from .motorcycles import lookup
 
 
 class BMWMotorradEntity(CoordinatorEntity):
@@ -35,16 +36,14 @@ class BMWMotorradEntity(CoordinatorEntity):
         bike = self.bike
 
         model_parts: list[str] = []
-        if bike.name:
-            model_parts.append(bike.name)
+        known = lookup(bike.type_key)
+        if known or bike.name:
+            model_parts.append(known.name if known else bike.name)
         if bike.type_key:
             model_parts.append(f"Type {bike.type_key}")
 
         model = " - ".join(model_parts) if model_parts else "ConnectedRide bike"
 
-        sw_version = None
-        if bike.raw.get("_version") is not None:
-            sw_version = str(bike.raw.get("_version"))
 
         serial_number = bike.vin or self._bike_id
 
@@ -54,7 +53,6 @@ class BMWMotorradEntity(CoordinatorEntity):
             name=self.bike_name,
             model=model,
             serial_number=serial_number,
-            sw_version=sw_version,
         )
 
     @property

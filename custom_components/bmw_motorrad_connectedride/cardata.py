@@ -125,7 +125,7 @@ def parse(profile: Profile, data: dict) -> BikeData:
         fuel_liters=number(data, FUEL_L, {"l":1,"liter":1,"litre":1}),
         battery_voltage=number(data, VOLTAGE, {"v":1,"mv":.001}),
         coolant_temperature=number(data, COOLANT, {"celsius":1,"°c":1,"c":1}, -50, 250),
-        data_timestamp=None,
+        data_timestamp=None, source="CarData",
         tire_pressure_front_left_bar=number(data, FRONT_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),
         tire_pressure_front_right_bar=number(data, FRONT_RIGHT, {"bar":1,"kpa":.01,"psi":.0689476}),
         tire_pressure_rear_left_bar=number(data, REAR_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),

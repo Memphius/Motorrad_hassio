@@ -380,6 +380,26 @@ class BMWMotorradApiClient:
             self._last_cardata_report = report
         return bike
 
+    async def async_get_cloudsync_bike(self, profile: cardata.Profile) -> BikeData:
+        """Read the authorized bike only. No raw fields or location in logs."""
+        if self._auth_host != DEFAULT_AUTH_HOST or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
+            raise BMWMotorradApiError("Unsupported CloudSync profile")
+        token = await self._ensure_token()
+        code, data = await self._request("GET", cloudsync.HOST + cloudsync.BIKES_PATH,
+                                         bearer=token.access_token, params={"limit": 200})
+        if code != 200:
+            raise BMWMotorradApiError(f"CloudSync read failed (HTTP {code})")
+        items = cloudsync.records(data, ("items", "bikes"))
+        matched = [item for item in (items or []) if cloudsync.matches(item, profile.vin)]
+        if len(matched) != 1:
+            raise BMWMotorradApiError("CloudSync bike identity not confirmed")
+        bike = cloudsync.parse(profile, matched[0])
+        if all(value is None for value in (bike.total_mileage_km, bike.fuel_level, bike.energy_level,
+                                           bike.remaining_range_km, bike.remaining_range_electric_km,
+                                           bike.tire_pressure_front_bar, bike.tire_pressure_rear_bar)):
+            raise BMWMotorradApiError("CloudSync returned no usable bike status")
+        return bike
+
     async def async_probe_cloudsync(self, profile: cardata.Profile) -> dict:
         """Explicit diagnostic only; at most two GETs, no fallback on access denial."""
         report = {"bikes_http": "not_tested", "tracks_http": "not_tested", "matched": 0,

@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import BMWMotorradEntity
 from .models import BikeData
+from .motorcycles import lookup
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -24,6 +25,23 @@ class BMWMotorradSensorDescription(SensorEntityDescription):
 
 
 SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
+    BMWMotorradSensorDescription(key="total_connected_distance", translation_key="total_connected_distance",
+        device_class=SensorDeviceClass.DISTANCE, native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.TOTAL, value_fn=lambda bike: bike.total_connected_distance_km),
+    BMWMotorradSensorDescription(key="total_connected_duration", translation_key="total_connected_duration",
+        device_class=SensorDeviceClass.DURATION, native_unit_of_measurement="s",
+        state_class=SensorStateClass.TOTAL, value_fn=lambda bike: bike.total_connected_duration_s),
+    BMWMotorradSensorDescription(key="charging_time", translation_key="charging_time",
+        device_class=SensorDeviceClass.DURATION, native_unit_of_measurement="min",
+        value_fn=lambda bike: bike.charging_time_min),
+    BMWMotorradSensorDescription(key="model", translation_key="model", icon="mdi:motorbike",
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda bike: lookup(bike.type_key).name if lookup(bike.type_key) else bike.name),
+    BMWMotorradSensorDescription(key="type_code", translation_key="type_code", icon="mdi:identifier",
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda bike: bike.type_key),
+    BMWMotorradSensorDescription(key="color_code", translation_key="color_code", icon="mdi:palette",
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda bike: bike.color),
+    BMWMotorradSensorDescription(key="data_source", translation_key="data_source", icon="mdi:cloud",
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda bike: bike.source),
     BMWMotorradSensorDescription(key="tire_pressure_front_left", translation_key="tire_pressure_front_left",
         device_class=SensorDeviceClass.PRESSURE, native_unit_of_measurement=UnitOfPressure.BAR,
         state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
@@ -174,7 +192,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data.coordinator
     added = set()
     optional = {"fuel_liters", "battery_voltage", "coolant_temperature", "energy_level",
-                "remaining_range_electric", "data_timestamp", "tire_pressure_front_left", "tire_pressure_front_right",
+                "remaining_range_electric", "charging_time", "color_code", "tire_pressure_front_left", "tire_pressure_front_right",
                 "tire_pressure_rear_left", "tire_pressure_rear_right"}
 
     def discover():
