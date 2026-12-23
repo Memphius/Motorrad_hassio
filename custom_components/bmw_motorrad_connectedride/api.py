@@ -19,6 +19,8 @@ from .models import BikeData
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
 _CARDATA_HOST = "https://api-cardata.bmwgroup.com"
+_TEST_CONTAINER_NAME = "Home Assistant Motorrad Test"
+_TEST_DESCRIPTOR = "vehicle.vehicle.travelledDistance"
 
 
 class BMWMotorradApiError(Exception):
@@ -158,7 +160,7 @@ class BMWMotorradApiClient:
 
     async def _request(
         self, method: str, url: str, *, payload: dict | None = None, bearer: str | None = None,
-        cardata: bool = False, params: dict | None = None
+        cardata: bool = False, params: dict | None = None, json_payload: dict | None = None
     ) -> tuple[int, Any]:
         headers = {"Accept": "application/json"}
         kwargs: dict[str, Any] = {}
@@ -166,6 +168,10 @@ class BMWMotorradApiClient:
             if not url.startswith(_CARDATA_HOST + "/"):
                 raise BMWMotorradApiError("Invalid CarData host")
             headers["x-version"] = "v1"
+        if json_payload is not None:
+            if not cardata or payload is not None or method != "POST":
+                raise BMWMotorradApiError("Invalid CarData JSON request")
+            kwargs["json"] = json_payload
         if params is not None:
             kwargs["params"] = params
         if payload is not None:
@@ -283,15 +289,17 @@ class BMWMotorradApiClient:
             raise BMWMotorradApiError(f"Bike fetch failed (HTTP {status})")
         return self._parse_bikes(data)
 
-    async def async_probe_cardata(self) -> dict[str, int | str]:
-        """One bounded, read-only diagnosis; never return a VIN or response value."""
+    async def async_probe_cardata(self, *, create_container: bool = False) -> dict[str, int | str]:
+        """Bounded diagnosis; one opt-in container POST, never expose response values."""
         report: dict[str, int | str] = {
             "mapping_http": "not_tested", "mapped": 0, "primary": 0,
             "basic_http": "not_tested", "basic_brand": "not_tested",
             "basic_shape": "not_tested", "basic_known_fields": "not_tested",
             "motorcycles": 0,
             "containers_http": "not_tested", "telematics_http": "not_tested",
-            "telematics_fields": 0, "requests": 0, "result": "not_tested",
+            "telematics_fields": 0, "odometer_present": "not_tested",
+            "create_http": "not_attempted", "container_created": "no",
+            "requests": 0, "result": "not_tested",
         }
         if self._auth_host != DEFAULT_AUTH_HOST:
             report["result"] = "unsupported_auth_host"
@@ -373,7 +381,7 @@ class BMWMotorradApiClient:
             if not motors:
                 report["result"] = "no_motorcycle_confirmed"
                 return report
-            # Reuse an existing active container only. Never create or alter one.
+            # Existing containers are never altered. Creation is opt-in only.
             status, data = await get("/customers/containers")
             report["containers_http"] = status
             if status != 200 or not isinstance(data, dict) or not isinstance(data.get("containers"), list):
@@ -384,8 +392,45 @@ class BMWMotorradApiClient:
                 and isinstance(item.get("containerId"), str)
                 and 0 < len(item["containerId"]) <= 128), None)
             if active is None:
-                report["result"] = "no_active_container"
-                return report
+                if not create_container:
+                    report["result"] = "no_active_container"
+                    return report
+                # Fail closed: the test applies only to a single mapped motor.
+                if len(data["containers"]) and not all(
+                    isinstance(item, dict) and item.get("state") == "DELETED"
+                    and isinstance(item.get("name"), str)
+                    and item["name"] != _TEST_CONTAINER_NAME
+                    for item in data["containers"]
+                ):
+                    report["result"] = "container_creation_blocked"
+                    return report
+                if report["mapped"] != 1 or len(primary) != 1 or len(motors) != 1:
+                    report["result"] = "container_creation_blocked"
+                    return report
+                report["requests"] += 1
+                report["container_created"] = "unknown"
+                try:
+                    status, created = await self._request("POST", _CARDATA_HOST + "/customers/containers",
+                        bearer=token.access_token, cardata=True, json_payload={
+                            "name": _TEST_CONTAINER_NAME,
+                            "purpose": "Home Assistant read-only motorcycle odometer diagnostic",
+                            "technicalDescriptors": [_TEST_DESCRIPTOR],
+                        })
+                except BMWMotorradApiError:
+                    report["result"] = "creation_unconfirmed_check_list"
+                    return report
+                report["create_http"] = status
+                if status != 201:
+                    report["container_created"] = "no" if 400 <= status < 500 else "unknown"
+                    report["result"] = "creation_failed_check_list"
+                    return report
+                report["container_created"] = "yes"
+                if not isinstance(created, dict) or created.get("state") != "ACTIVE" or not isinstance(
+                    created.get("containerId"), str
+                ) or not 0 < len(created["containerId"]) <= 128:
+                    report["result"] = "creation_confirmed_check_list"
+                    return report
+                active = created["containerId"]
             status, data = await get(f"/customers/vehicles/{motors[0]}/telematicData",
                                      {"containerId": active})
             report["telematics_http"] = status
@@ -395,6 +440,8 @@ class BMWMotorradApiClient:
             report["telematics_fields"] = sum(
                 isinstance(value, dict) and value.get("value") is not None
                 for value in data["telematicData"].values())
+            odometer = data["telematicData"].get(_TEST_DESCRIPTOR)
+            report["odometer_present"] = "yes" if isinstance(odometer, dict) and odometer.get("value") not in (None, "") else "no"
             report["result"] = "telematics_present" if report["telematics_fields"] else "telematics_empty"
         except BMWMotorradApiError:
             report["result"] = "request_failed"

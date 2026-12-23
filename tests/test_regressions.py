@@ -479,3 +479,73 @@ class CardataProbeTests(IsolatedAsyncioTestCase):
         for private in (self.VIN, "SECRET-BRAND", "SECRET-MODEL", "SECRET-KEY", "SECRET-VALUE", "old-access"):
             self.assertNotIn(private, msg)
             self.assertNotIn(private, repr(result))
+
+    def empty_container_responses(self):
+        return [(200, self.MAPPING), (200, {"brand":"BMW_MOTORRAD"}), (200, {"containers":[]})]
+
+    async def test_create_once_explicit_json_and_redaction(self):
+        c = self.make_client(*self.empty_container_responses(),
+            (201, {"containerId":"private-id","state":"ACTIVE"}),
+            (200, {"telematicData":{api._TEST_DESCRIPTOR:{"value":"private-mileage"}}}))
+        r = await c.async_probe_cardata(create_container=True)
+        self.assertEqual(r["container_created"], "yes")
+        self.assertEqual(r["create_http"], 201)
+        self.assertEqual(r["odometer_present"], "yes")
+        self.assertEqual(r["requests"], 5)
+        self.assertEqual([x[0] for x in c._session.calls], ["GET","GET","GET","POST","GET"])
+        _, url, kwargs = c._session.calls[3]
+        self.assertEqual(url, api._CARDATA_HOST + "/customers/containers")
+        self.assertEqual(kwargs["json"]["technicalDescriptors"], [api._TEST_DESCRIPTOR])
+        self.assertNotIn("data", kwargs)
+        for private in (self.VIN, "private-id", "private-mileage", "old-access"):
+            self.assertNotIn(private, repr(r))
+
+    async def test_create_never_retries_timeout(self):
+        c = self.make_client(*self.empty_container_responses(), asyncio.TimeoutError())
+        r = await c.async_probe_cardata(create_container=True)
+        self.assertEqual(r["container_created"], "unknown")
+        self.assertEqual(r["result"], "creation_unconfirmed_check_list")
+        self.assertEqual([x[0] for x in c._session.calls].count("POST"), 1)
+
+    async def test_create_blocked_unexpected_container(self):
+        c = self.make_client((200, self.MAPPING), (200, {"brand":"BMW_MOTORRAD"}),
+            (200, {"containers":[{"state":"UNKNOWN"}]}))
+        r = await c.async_probe_cardata(create_container=True)
+        self.assertEqual(r["result"], "container_creation_blocked")
+        self.assertEqual(len(c._session.calls), 3)
+
+    async def test_create_reuses_existing(self):
+        c = self.make_client((200, self.MAPPING), (200, {"brand":"BMW_MOTORRAD"}),
+            (200, {"containers":[{"state":"ACTIVE","containerId":"existing"}]}),
+            (200, {"telematicData":{}}))
+        r = await c.async_probe_cardata(create_container=True)
+        self.assertEqual(r["container_created"], "no")
+        self.assertTrue(all(call[0] == "GET" for call in c._session.calls))
+
+    async def test_create_flow_separate_consent_and_no_second_submission(self):
+        f = flowmod.BMWMotorradConfigFlow()
+        f._client = self.make_client(*self.empty_container_responses(),
+            *self.empty_container_responses(), (201, {"containerId":"private-id","state":"ACTIVE"}),
+            (200, {"telematicData":{}}))
+        self.assertEqual((await f.async_step_cardata_create_container({}))["reason"], "authorization_expired")
+        r = await f.async_step_cardata_probe({})
+        self.assertEqual(r["step_id"], "cardata_create_container")
+        self.assertEqual(len(f._client._session.calls), 3)
+        r = await f.async_step_cardata_create_container({})
+        self.assertEqual(r["description_placeholders"]["container_created"], "yes")
+        self.assertEqual((await f.async_step_cardata_create_container({}))["reason"], "authorization_expired")
+        self.assertEqual([x[0] for x in f._client._session.calls].count("POST"), 1)
+
+    async def test_create_201_missing_id_does_not_retry(self):
+        c = self.make_client(*self.empty_container_responses(), (201, {"state":"ACTIVE"}))
+        r = await c.async_probe_cardata(create_container=True)
+        self.assertEqual(r["result"], "creation_confirmed_check_list")
+        self.assertEqual(r["container_created"], "yes")
+        self.assertEqual(len(c._session.calls), 4)
+
+    async def test_create_blocks_multiple_mapped_vehicles(self):
+        c = self.make_client((200, self.MAPPING + [{"vin":"WB20A123456789012","mappingType":"SECONDARY"}]),
+            (200, {"brand":"BMW_MOTORRAD"}), (200, {"containers":[]}))
+        r = await c.async_probe_cardata(create_container=True)
+        self.assertEqual(r["result"], "container_creation_blocked")
+        self.assertEqual(len(c._session.calls), 3)

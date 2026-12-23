@@ -141,3 +141,6 @@ Bij HTTP 403 tijdens aanmelding biedt HA een expliciete eenmalige, alleen-lezen 
 
 ## 0.1.7 – diagnostische weergave
 De eenmalige, alleen-lezen CarData-proef meldt een geredigeerde samenvatting ook in Core-logs op WARNING-niveau, zodat een ontbrekende frontendvertaling het resultaat niet verbergt. Bij basisgegevens worden alleen bekende schema-veldnamen en vaste merkclassificaties getoond, geen modelwaarden, VIN, ruwe antwoorden, locatie, tokens of client-ID. Herkent expliciet BMW Motorrad ook bij andere hoofdletters en bekende respons-wrappers. Geen periodieke CarData-polling of wijzigingen aan containers.
+
+## 0.1.8 – optionele CarData-testcontainer
+Na de alleen-lezen diagnose van één primair Motorradtoestel kan de gebruiker afzonderlijk toestemming geven voor één container, uitsluitend voor de descriptor `vehicle.vehicle.travelledDistance`. De lijst wordt opnieuw gecontroleerd; bij een bestaande actieve container volgt geen POST. Bij onduidelijke lijstgegevens of meerdere voertuigen wordt niet geschreven. Bij een onzekere POST-uitkomst wordt nooit automatisch opnieuw geschreven. De container blijft in het BMW-account staan; er worden geen motorcommando's, VINs, tokens of meetwaarden gelogd. De test creëert nog geen HA-entiteiten.

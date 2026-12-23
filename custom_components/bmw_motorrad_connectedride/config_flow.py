@@ -40,6 +40,8 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._interval = 5
         self._reauth_entry = None
         self._probe_started = False
+        self._create_offered = False
+        self._create_started = False
 
     async def _start_authorization(self, data: dict[str, Any]) -> None:
         client = BMWMotorradApiClient(
@@ -176,5 +178,19 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Explicit one-shot diagnostic, available even without debug mode.
         # The report consists only of controlled labels, known schema keys and counts.
         _LOGGER.warning("CarData diagnostic (read-only): %s", report)
+        if report["result"] == "no_active_container" and report["mapped"] == report["primary"] == report["motorcycles"] == 1:
+            self._create_offered = True
+            return await self.async_step_cardata_create_container()
+        return self.async_abort(reason="cardata_probe_complete",
+                                description_placeholders={key: str(value) for key, value in report.items()})
+
+    async def async_step_cardata_create_container(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        if self._client is None or not self._create_offered or self._create_started:
+            return self.async_abort(reason="authorization_expired")
+        if user_input is None:
+            return self.async_show_form(step_id="cardata_create_container", data_schema=vol.Schema({}))
+        self._create_started = True
+        report = await self._client.async_probe_cardata(create_container=True)
+        _LOGGER.warning("CarData diagnostic (one container authorized): %s", report)
         return self.async_abort(reason="cardata_probe_complete",
                                 description_placeholders={key: str(value) for key, value in report.items()})
