@@ -5,6 +5,7 @@ import base64
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import hashlib
+from io import BytesIO
 import logging
 import re
 from urllib.parse import urlsplit
@@ -145,6 +146,10 @@ class BMWMotorradApiClient:
         self._refresh_lock = asyncio.Lock()
         self._last_cardata_report: dict | None = None
         self._capabilities_attempt: float | None = None
+        self._cardata_quota_day = None
+        self._image_lock = asyncio.Lock()
+        self._image_attempt = None
+        self._vehicle_image = None
 
     @property
     def token(self) -> TokenData | None:
@@ -169,6 +174,8 @@ class BMWMotorradApiClient:
         headers = {"Accept": "application/json"}
         kwargs: dict[str, Any] = {}
         if cardata:
+            if self._cardata_quota_day == datetime.now(UTC).date():
+                raise BMWMotorradApiError("CarData quota exhausted until UTC midnight")
             if not url.startswith(_CARDATA_HOST + "/"):
                 raise BMWMotorradApiError("Invalid CarData host")
             headers["x-version"] = "v1"
@@ -189,6 +196,8 @@ class BMWMotorradApiClient:
                 timeout=_TIMEOUT, allow_redirects=False, **kwargs,
             ) as resp:
                 status = resp.status
+                if cardata and status == 429:
+                    self._cardata_quota_day = datetime.now(UTC).date()
                 try:
                     data = await resp.json(content_type=None)
                 except (ValueError, aiohttp.ContentTypeError):
@@ -451,37 +460,88 @@ class BMWMotorradApiClient:
             report["result"] = "transport_or_schema_error"
             return report
 
-    async def _probe_vehicle_image(self, vin: str, bearer: str) -> tuple[int, str]:
-        """Test the documented binary endpoint, without retaining its bytes."""
+    async def _request_vehicle_image(self, vin: str, bearer: str, *, capture=False):
+        """Read a bounded binary response, with no image retention in probe mode."""
         if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
             raise BMWMotorradApiError("Invalid vehicle identifier")
+        if self._cardata_quota_day == datetime.now(UTC).date():
+            raise BMWMotorradApiError("CarData quota exhausted until UTC midnight")
         headers = {"Authorization": f"Bearer {bearer}", "x-version": "v1",
                    "Accept": "image/png, image/jpeg, */*;q=0.1"}
         try:
             async with self._session.request(
                 "GET", f"{_CARDATA_HOST}/customers/vehicles/{vin}/image",
-                headers=headers, ssl=self._verify_ssl, timeout=_TIMEOUT, allow_redirects=False,
+                headers=headers, ssl=True, timeout=_TIMEOUT, allow_redirects=False,
             ) as resp:
+                if resp.status == 429:
+                    self._cardata_quota_day = datetime.now(UTC).date()
                 if resp.status != 200:
-                    return resp.status, "not_available"
+                    return resp.status, "not_available", None
                 mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 if mime not in ("image/png", "image/jpeg"):
-                    return resp.status, "unexpected_content_type"
+                    return resp.status, "unexpected_content_type", None
                 size = 0
                 prefix = bytearray()
+                content = bytearray() if capture else None
                 async for chunk in resp.content.iter_chunked(16384):
                     size += len(chunk)
                     if size > 5 * 1024 * 1024:
-                        return resp.status, "too_large"
+                        return resp.status, "too_large", None
                     if len(prefix) < 8:
                         prefix.extend(chunk[:8-len(prefix)])
+                    if content is not None:
+                        content.extend(chunk)
                 if mime == "image/png" and prefix.startswith(b"\x89PNG\r\n\x1a\n"):
-                    return resp.status, "png_signature_confirmed"
-                if mime == "image/jpeg" and prefix.startswith(b"\xff\xd8\xff"):
-                    return resp.status, "jpeg_signature_confirmed"
-                return resp.status, "invalid_signature"
+                    kind = "png_signature_confirmed"
+                elif mime == "image/jpeg" and prefix.startswith(b"\xff\xd8\xff"):
+                    kind = "jpeg_signature_confirmed"
+                else:
+                    return resp.status, "invalid_signature", None
+                return resp.status, kind, (mime, bytes(content)) if content is not None else None
         except (aiohttp.ClientError, asyncio.TimeoutError):
             raise BMWMotorradApiError("BMW image connection failed or timed out") from None
+
+    async def _probe_vehicle_image(self, vin: str, bearer: str) -> tuple[int, str]:
+        status, kind, _ = await self._request_vehicle_image(vin, bearer)
+        return status, kind
+
+    @staticmethod
+    def _valid_image(mime: str, content: bytes) -> bool:
+        """Verify format and limit decoded dimensions; never log content."""
+        from PIL import Image
+        try:
+            with Image.open(BytesIO(content)) as img:
+                if img.format != {"image/png": "PNG", "image/jpeg": "JPEG"}.get(mime):
+                    return False
+                if img.width * img.height > 16_000_000 or img.width <= 0 or img.height <= 0:
+                    return False
+                img.verify()
+            with Image.open(BytesIO(content)) as img:
+                img.load()
+            return True
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            return False
+
+    async def async_get_vehicle_image(self, profile: cardata.Profile):
+        """On-demand official image; at most one attempt per 24h per client."""
+        if self._auth_host != DEFAULT_AUTH_HOST or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
+            return None
+        async with self._image_lock:
+            if self._image_attempt is not None and monotonic() - self._image_attempt < 86400:
+                return self._vehicle_image
+            self._image_attempt = monotonic()
+            token = self._token
+            if token is None or token.expires_at <= datetime.now(UTC):
+                return self._vehicle_image
+            try:
+                status, _, result = await self._request_vehicle_image(profile.vin, token.access_token, capture=True)
+                if status == 200 and result and await asyncio.to_thread(self._valid_image, *result):
+                    self._vehicle_image = (*result, datetime.now(UTC))
+                elif status in (401, 403, 404):
+                    self._vehicle_image = None
+            except BMWMotorradApiError:
+                pass
+            return self._vehicle_image
 
     async def async_probe_cardata_capabilities(self, profile: cardata.Profile) -> dict:
         """One authorized, read-only check of documented endpoints, no raw data."""
@@ -538,6 +598,13 @@ class BMWMotorradApiClient:
                 report["tyre_error"] = error_code(data)
             else:
                 report["tyre_schema"] = [key for key in ("passengerCar", "errors") if isinstance(data, dict) and key in data]
+                passenger = data.get("passengerCar") if isinstance(data, dict) else None
+                mounted = passenger.get("mountedTyres") if isinstance(passenger, dict) else None
+                report["mounted_tyre_slots"] = [key for key in ("frontLeft", "frontRight", "rearLeft", "rearRight")
+                                                 if isinstance(mounted, dict) and isinstance(mounted.get(key), dict)
+                                                 and mounted[key]]
+                errors = data.get("errors") if isinstance(data, dict) else None
+                report["tyre_error_count"] = len(errors) if isinstance(errors, list) else 0
             if status in (401, 429) or report.get("tyre_error") in ("CU-103", "CU-104", "CU-429"):
                 report["result"] = "authorization_or_quota"
                 return report

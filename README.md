@@ -169,3 +169,30 @@ is useful for general descriptor discovery. The Motorrad-specific data archive
 can provide the relevant motorcycle catalogue. Endpoint availability and
 measurement support must be verified for the actual motorcycle and account
 before adding further sensors to the stable release.
+
+### 0.1.9.6 development — official vehicle image and Swagger alignment
+
+The 0.1.9.5 live test confirmed HTTP 200 on the container, tyre-diagnosis, and
+vehicle-image endpoints, with a PNG signature. This development build adds a
+separate BMW vehicle image entity for CarData profiles. The image is retrieved
+only when requested, once per 24 hours per running client, verified with
+Pillow, capped at 5 MiB and 16 million pixels, and cached in memory. An
+application restart clears that cache and limit. It does not replace the
+licensed model-reference image, and is not guaranteed to match every paint
+or option combination. No image content is written to integration logs or
+published in this repository.
+
+The [official API guide](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation)
+states a 50-request daily limit resetting at 00:00 UTC. HTTP 429 now blocks
+further CarData requests in the running client until that UTC date changes.
+The limit is account-wide; this local guard is not a global quota counter and
+does not survive restarts. Regular telemetry polling remains hourly.
+
+The [Swagger UI](https://bmw-cardata.bmwgroup.com/customer/public/api-specification)
+and [reference snapshot](https://github.com/JustChr/BavarianData/blob/main/docs/reference/customer-api.swagger.json)
+describe dedicated data endpoints separately from container telemetry.
+The manual capability probe now reports populated mounted-tyre slot names
+and error counts only. The tyre endpoint uses a passenger-car schema, so no
+motorcycle tyre-wear or pressure sensor is inferred from HTTP 200 alone.
+Electric charging-history and charging-settings endpoints are not queried
+for combustion motorcycles. No new container or location permissions are created.

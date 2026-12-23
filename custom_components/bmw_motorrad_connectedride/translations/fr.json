@@ -172,6 +172,9 @@
     "image": {
       "model_photo": {
         "name": "Photo de référence du modèle"
+      },
+      "vehicle_photo": {
+        "name": "Image du véhicule BMW"
       }
     }
   },

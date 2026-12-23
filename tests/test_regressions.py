@@ -982,3 +982,37 @@ class CapabilitiesTests(IsolatedAsyncioTestCase):
         self.assertTrue(kw["ssl"])
         self.assertIn("image/png",kw["headers"]["Accept"])
         self.assertEqual(kw["headers"]["x-version"],"v1")
+
+    async def test_quota_blocks_further_cardata_until_midnight(self):
+        c = self.make_client((429, {"exveErrorId":"CU-429"}), (200, {}))
+        self.assertEqual((await c._request("GET", api._CARDATA_HOST+"/customers/containers", cardata=True))[0],429)
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c._request("GET", api._CARDATA_HOST+"/customers/containers", cardata=True)
+        self.assertEqual(len(c._session.calls),1)
+        c._cardata_quota_day = datetime.now(UTC).date() - timedelta(days=1)
+        self.assertEqual((await c._request("GET", api._CARDATA_HOST+"/customers/containers", cardata=True))[0],200)
+
+    async def test_image_validate_and_cache(self):
+        from PIL import Image
+        from io import BytesIO
+        buf = BytesIO()
+        Image.new("RGB",(2,2)).save(buf,format="PNG")
+        payload = buf.getvalue()
+        c = self.make_client()
+        c._request_vehicle_image = AsyncMock(return_value=(200,"png_signature_confirmed",("image/png",payload)))
+        image = await c.async_get_vehicle_image(self.profile())
+        self.assertEqual(image[:2],("image/png",payload))
+        self.assertEqual(await c.async_get_vehicle_image(self.profile()),image)
+        c._request_vehicle_image.assert_awaited_once()
+        self.assertFalse(c._valid_image("image/png",payload[:20]))
+        self.assertFalse(c._valid_image("image/jpeg",payload))
+
+    async def test_tyre_slot_summary_no_values(self):
+        c = self.make_client((200,self.container()),(200, {
+            "passengerCar":{"mountedTyres":{"frontLeft":{"tyreWear":{"value":"private"}}, "rearRight":{}}},
+            "errors":[{"value":"private"}]}))
+        c._probe_vehicle_image = AsyncMock(return_value=(200,"png_signature_confirmed"))
+        r = await c.async_probe_cardata_capabilities(self.profile())
+        self.assertEqual(r["mounted_tyre_slots"],["frontLeft"])
+        self.assertEqual(r["tyre_error_count"],1)
+        self.assertNotIn("private",repr(r))
