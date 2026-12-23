@@ -183,6 +183,10 @@
     "force_update": {
       "name": "Cloud-Daten aktualisieren",
       "description": "BMW-Cloud-Daten erneut lesen. Weckt das Motorrad nicht. Fünf Minuten Wartezeit; CarData höchstens stündlich."
+    },
+    "cardata_capabilities": {
+      "name": "CarData-Funktionsdiagnose",
+      "description": "Prüft den vorhandenen Container, die Reifendiagnose und das Fahrzeugbild mit maximal drei Leseanfragen. Keine Rohdaten, Kennungen oder Tokens werden protokolliert."
     }
   }
 }

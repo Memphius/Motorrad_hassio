@@ -183,6 +183,10 @@
     "force_update": {
       "name": "Actualizar datos de la nube",
       "description": "Volver a leer datos de BMW. No activa la moto. Espera de cinco minutos; CarData como máximo una vez por hora."
+    },
+    "cardata_capabilities": {
+      "name": "Diagnóstico de capacidades de CarData",
+      "description": "Comprueba el contenedor existente, el diagnóstico de neumáticos y la imagen del vehículo con un máximo de tres lecturas. No registra datos sin procesar, identificadores ni tokens."
     }
   }
 }

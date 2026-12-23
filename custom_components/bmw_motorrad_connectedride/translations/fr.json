@@ -183,6 +183,10 @@
     "force_update": {
       "name": "Actualiser les données cloud",
       "description": "Relire les données BMW cloud. Ne réveille pas la moto. Délai de cinq minutes ; CarData au plus une fois par heure."
+    },
+    "cardata_capabilities": {
+      "name": "Diagnostic des capacités CarData",
+      "description": "Teste le conteneur existant, le diagnostic des pneus et l’image du véhicule avec trois lectures au maximum. Aucune donnée brute, identifiant ou jeton n’est journalisé."
     }
   }
 }

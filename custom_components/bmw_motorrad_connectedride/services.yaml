@@ -5,3 +5,7 @@ cloudsync_probe:
 force_update:
   name: Refresh cloud data
   description: Read BMW cloud data again. Does not wake the bike. Five-minute cooldown; CarData at most once per hour.
+
+cardata_capabilities:
+  name: CarData capabilities diagnostic
+  description: Test the existing container, tyre diagnosis and vehicle image with at most three read-only requests. No raw data, identifiers or tokens are logged.

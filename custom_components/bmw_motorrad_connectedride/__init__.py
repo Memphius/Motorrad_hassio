@@ -42,6 +42,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         report = await runtime.client.async_probe_cloudsync(runtime.coordinator.profile)
         _LOGGER.warning("CloudSync diagnostic (read-only): %s", report)
 
+    async def cardata_capabilities(call) -> None:
+        active = [entry.runtime_data for entry in hass.config_entries.async_entries(DOMAIN)
+                  if isinstance(getattr(entry, "runtime_data", None), RuntimeData)
+                  and entry.runtime_data.coordinator.profile is not None]
+        if len(active) != 1:
+            _LOGGER.warning("CarData capabilities: exactly one loaded CarData profile required")
+            return
+        runtime = active[0]
+        report = await runtime.client.async_probe_cardata_capabilities(runtime.coordinator.profile)
+        _LOGGER.warning("CarData capabilities (read-only): %s", report)
+
     async def force_update(call) -> None:
         for entry in hass.config_entries.async_entries(DOMAIN):
             runtime = getattr(entry, "runtime_data", None)
@@ -50,6 +61,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     hass.services.async_register(DOMAIN, "cloudsync_probe", probe)
     hass.services.async_register(DOMAIN, "force_update", force_update)
+    hass.services.async_register(DOMAIN, "cardata_capabilities", cardata_capabilities)
     return True
 
 

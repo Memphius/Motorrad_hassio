@@ -9,6 +9,7 @@ import logging
 import re
 from urllib.parse import urlsplit
 import secrets
+from time import monotonic
 from typing import Any, Callable
 
 import aiohttp
@@ -143,6 +144,7 @@ class BMWMotorradApiClient:
         self._token_updated = token_updated
         self._refresh_lock = asyncio.Lock()
         self._last_cardata_report: dict | None = None
+        self._capabilities_attempt: float | None = None
 
     @property
     def token(self) -> TokenData | None:
@@ -444,6 +446,106 @@ class BMWMotorradApiClient:
                     report["matched_tracks"] = len(own)
                     report["track_fields"] = [key for key in cloudsync.TRACK_FIELDS if any(
                         cloudsync.status(item, key, (-float("inf"), float("inf"))) == "present" for item in own)]
+            return report
+        except BMWMotorradApiError:
+            report["result"] = "transport_or_schema_error"
+            return report
+
+    async def _probe_vehicle_image(self, vin: str, bearer: str) -> tuple[int, str]:
+        """Test the documented binary endpoint, without retaining its bytes."""
+        if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
+            raise BMWMotorradApiError("Invalid vehicle identifier")
+        headers = {"Authorization": f"Bearer {bearer}", "x-version": "v1",
+                   "Accept": "image/png, image/jpeg, */*;q=0.1"}
+        try:
+            async with self._session.request(
+                "GET", f"{_CARDATA_HOST}/customers/vehicles/{vin}/image",
+                headers=headers, ssl=self._verify_ssl, timeout=_TIMEOUT, allow_redirects=False,
+            ) as resp:
+                if resp.status != 200:
+                    return resp.status, "not_available"
+                mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if mime not in ("image/png", "image/jpeg"):
+                    return resp.status, "unexpected_content_type"
+                size = 0
+                prefix = bytearray()
+                async for chunk in resp.content.iter_chunked(16384):
+                    size += len(chunk)
+                    if size > 5 * 1024 * 1024:
+                        return resp.status, "too_large"
+                    if len(prefix) < 8:
+                        prefix.extend(chunk[:8-len(prefix)])
+                if mime == "image/png" and prefix.startswith(b"\x89PNG\r\n\x1a\n"):
+                    return resp.status, "png_signature_confirmed"
+                if mime == "image/jpeg" and prefix.startswith(b"\xff\xd8\xff"):
+                    return resp.status, "jpeg_signature_confirmed"
+                return resp.status, "invalid_signature"
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            raise BMWMotorradApiError("BMW image connection failed or timed out") from None
+
+    async def async_probe_cardata_capabilities(self, profile: cardata.Profile) -> dict:
+        """One authorized, read-only check of documented endpoints, no raw data."""
+        report = {"result": "not_tested", "requests": 0, "container_http": "not_tested",
+                  "tyre_http": "not_tested", "image_http": "not_tested"}
+        if (self._auth_host != DEFAULT_AUTH_HOST or
+                not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin) or
+                not isinstance(profile.container_id, str) or
+                not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", profile.container_id)):
+            report["result"] = "invalid_profile"
+            return report
+        if self._capabilities_attempt is not None and monotonic() - self._capabilities_attempt < 3600:
+            report["result"] = "cooldown"
+            return report
+        self._capabilities_attempt = monotonic()
+        # Do not refresh solely for diagnostics or retry a refusal.
+        token = self._token
+        if token is None or token.expires_at <= datetime.now(UTC):
+            report["result"] = "no_current_token"
+            return report
+
+        def error_code(data):
+            known = {"CU-100", "CU-101", "CU-102", "CU-103", "CU-104", "CU-105", "CU-120",
+                     "CU-121", "CU-126", "CU-400", "CU-401", "CU-402", "CU-429"}
+            code = data.get("exveErrorId") if isinstance(data, dict) else None
+            return code if isinstance(code, str) and code in known else "not_reported"
+
+        try:
+            report["requests"] += 1
+            status, data = await self._request("GET", _CARDATA_HOST + f"/customers/containers/{profile.container_id}",
+                                               cardata=True, bearer=token.access_token)
+            report["container_http"] = status
+            if status != 200:
+                report["container_error"] = error_code(data)
+                report["result"] = "container_not_confirmed"
+                return report
+            if not isinstance(data, dict) or data.get("state") != "ACTIVE" or data.get("containerId") != profile.container_id:
+                report["result"] = "unexpected_container"
+                return report
+            descriptors = data.get("technicalDescriptors")
+            if not isinstance(descriptors, list) or not all(isinstance(item, str) for item in descriptors):
+                report["result"] = "unexpected_descriptors"
+                return report
+            configured = set(descriptors)
+            report["descriptor_count"] = len(configured)
+            report["known_descriptors"] = [cardata.FIELD_MAP[key] for key in cardata.DESCRIPTORS if key in configured]
+            report["other_descriptor_count"] = len(configured - set(cardata.DESCRIPTORS))
+
+            report["requests"] += 1
+            status, data = await self._request("GET", _CARDATA_HOST + f"/customers/vehicles/{profile.vin}/smartMaintenanceTyreDiagnosis",
+                                               cardata=True, bearer=token.access_token)
+            report["tyre_http"] = status
+            if status != 200:
+                report["tyre_error"] = error_code(data)
+            else:
+                report["tyre_schema"] = [key for key in ("passengerCar", "errors") if isinstance(data, dict) and key in data]
+            if status in (401, 429) or report.get("tyre_error") in ("CU-103", "CU-104", "CU-429"):
+                report["result"] = "authorization_or_quota"
+                return report
+            report["requests"] += 1
+            status, kind = await self._probe_vehicle_image(profile.vin, token.access_token)
+            report["image_http"] = status
+            report["image_format"] = kind
+            report["result"] = "complete"
             return report
         except BMWMotorradApiError:
             report["result"] = "transport_or_schema_error"

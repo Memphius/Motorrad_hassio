@@ -912,3 +912,73 @@ class RefreshRuntimeTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(c._session.calls),3)
         self.assertEqual(saved,[11000])
         self.assertFalse(await co.async_force_refresh())
+
+
+class CapabilitiesTests(IsolatedAsyncioTestCase):
+    def make_client(self, *responses):
+        c = client(Session(*responses))
+        c._auth_host = api.DEFAULT_AUTH_HOST
+        return c
+
+    def profile(self):
+        return api.cardata.Profile("WB10A123456789012", "Test", "0M21", "private-container")
+
+    def container(self):
+        return {"containerId": "private-container", "state": "ACTIVE",
+                "technicalDescriptors": [api.cardata.DISTANCE, "private-unknown-key"],
+                "name": "private-name"}
+
+    async def test_three_reads_only_and_safe_summary(self):
+        c = self.make_client((200, self.container()), (404, {"exveErrorId":"CU-126","exveErrorMsg":"private"}))
+        c._probe_vehicle_image = AsyncMock(return_value=(200, "png_signature_confirmed"))
+        r = await c.async_probe_cardata_capabilities(self.profile())
+        self.assertEqual((r["requests"],r["result"],r["descriptor_count"]), (3,"complete",2))
+        self.assertEqual(r["known_descriptors"],["total_mileage_km"])
+        self.assertEqual(r["other_descriptor_count"],1)
+        self.assertEqual(r["image_format"],"png_signature_confirmed")
+        self.assertEqual([x[0] for x in c._session.calls],["GET","GET"])
+        for secret in ("private", self.profile().vin, "old-access"):
+            self.assertNotIn(secret, repr(r))
+        self.assertEqual((await c.async_probe_cardata_capabilities(self.profile()))["result"],"cooldown")
+
+    async def test_stop_on_quota_or_identity_mismatch(self):
+        c = self.make_client((200, self.container()), (429, {"exveErrorId":"CU-429"}))
+        c._probe_vehicle_image = AsyncMock()
+        r = await c.async_probe_cardata_capabilities(self.profile())
+        self.assertEqual(r["result"],"authorization_or_quota")
+        c._probe_vehicle_image.assert_not_awaited()
+        c = self.make_client((200, {**self.container(),"containerId":"other"}))
+        self.assertEqual((await c.async_probe_cardata_capabilities(self.profile()))["result"],"unexpected_container")
+        self.assertEqual(len(c._session.calls),1)
+
+    async def test_no_expired_token_or_injected_path(self):
+        c = self.make_client()
+        c.token.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        self.assertEqual((await c.async_probe_cardata_capabilities(self.profile()))["result"],"no_current_token")
+        p = self.profile()
+        p.container_id = "../private"
+        self.assertEqual((await c.async_probe_cardata_capabilities(p))["result"],"invalid_profile")
+        self.assertEqual(c._session.calls,[])
+
+    async def test_binary_image_request_and_bounded_format(self):
+        class Binary:
+            status = 200
+            headers = {"Content-Type": "image/png"}
+            def __init__(self):
+                self.content = self
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def iter_chunked(self, size):
+                yield b"\x89PNG\r\n\x1a\n"
+                yield b"synthetic"
+        c = self.make_client()
+        c._session.request = Mock(return_value=Binary())
+        status, kind = await c._probe_vehicle_image(self.profile().vin,"synthetic-access")
+        self.assertEqual((status,kind),(200,"png_signature_confirmed"))
+        kw = c._session.request.call_args.kwargs
+        self.assertFalse(kw["allow_redirects"])
+        self.assertTrue(kw["ssl"])
+        self.assertIn("image/png",kw["headers"]["Accept"])
+        self.assertEqual(kw["headers"]["x-version"],"v1")

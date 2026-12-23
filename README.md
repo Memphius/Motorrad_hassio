@@ -147,3 +147,25 @@ that in-memory limit. The previously fetched CarData snapshot can be reused
 within that hour while retaining its original measurement times.
 The existing 0.1.9.3 photos remain reference photos; additional color-specific
 photos and ride summaries are not part of this test build.
+
+### 0.1.9.5 test build — CarData capabilities
+
+Action `bmw_motorrad_connectedride.cardata_capabilities` checks the existing
+active CarData container, the documented smart maintenance tyre diagnosis
+endpoint, and the vehicle image endpoint. It uses at most three GET requests
+per manual invocation, with a one-hour in-memory cooldown and an existing
+unexpired token. It does not create containers, refresh authorization, send
+vehicle commands, or run automatically.
+
+The diagnostic logs only HTTP statuses, allowlisted error codes, known field
+names, descriptor counts, and an image-format/signature result. No VIN, token,
+coordinates, image bytes, or response values are logged or stored by the
+diagnostic. An image response is limited to 5 MiB. A valid signature is not
+proof of a complete or model-specific photo. The existing model reference
+images and sensor entities remain unchanged.
+
+The public [BMW telematics catalogue](https://www.bmw.nl/nl-nl/mybmw/public/cardata-telematic-catalogue/)
+is useful for general descriptor discovery. The Motorrad-specific data archive
+can provide the relevant motorcycle catalogue. Endpoint availability and
+measurement support must be verified for the actual motorcycle and account
+before adding further sensors to the stable release.

@@ -183,6 +183,10 @@
     "force_update": {
       "name": "Cloudgegevens verversen",
       "description": "Lees BMW-cloudgegevens opnieuw. Activeert de motor niet. Wachttijd vijf minuten; CarData maximaal eenmaal per uur."
+    },
+    "cardata_capabilities": {
+      "name": "CarData-mogelijkheden diagnose",
+      "description": "Test de bestaande container, bandendiagnose en voertuigfoto met maximaal drie leesverzoeken. Geen ruwe data, identificatiegegevens of tokens worden gelogd."
     }
   }
 }
