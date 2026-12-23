@@ -1,5 +1,9 @@
 # BMW Motorrad ConnectedRide for Home Assistant
 
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Memphius&repository=Motorrad_hassio&category=integration)
+
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 
 An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. The 0.1.9.7 test series is in live validation; 0.2.0 is the planned first stable release.
 
@@ -39,9 +43,9 @@ subject to their respective rights and terms; no affiliation is implied.
    CarData API client ID and subscription if available in your region. Check
    [BMW Motorrad CarData](https://www.bmw-motorrad.nl/nl/service/bmw-motorrad-cardata.html)
    for motorcycle data consent. Never paste passwords or access tokens into GitHub.
-2. In HACS, open **Custom repositories** and add
+2. Use the **Open in HACS** button above (requires HACS already installed), or open **Custom repositories** in HACS and add
    `https://github.com/Memphius/Motorrad_hassio` with category **Integration**.
-   Download BMW Motorrad ConnectedRide. No shell script is required.
+   Download BMW Motorrad ConnectedRide. No shell script is required. This is currently a custom repository, not a default HACS listing. The test release is intended for validation; the first stable release is planned as 0.2.0.
 3. Restart Home Assistant. Open **Settings > Devices & services > Add integration**
    and select **BMW Motorrad ConnectedRide**.
 4. Enter your own CarData client ID; leave the official endpoints and TLS verification enabled.
