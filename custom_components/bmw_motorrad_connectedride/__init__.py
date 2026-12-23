@@ -42,7 +42,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         report = await runtime.client.async_probe_cloudsync(runtime.coordinator.profile)
         _LOGGER.warning("CloudSync diagnostic (read-only): %s", report)
 
+    async def force_update(call) -> None:
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            runtime = getattr(entry, "runtime_data", None)
+            if isinstance(runtime, RuntimeData):
+                await runtime.coordinator.async_force_refresh()
+
     hass.services.async_register(DOMAIN, "cloudsync_probe", probe)
+    hass.services.async_register(DOMAIN, "force_update", force_update)
     return True
 
 
@@ -76,6 +83,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryAuthFailed("No stored BMW token")
 
     coordinator = BMWMotorradCoordinator(hass, entry, client)
+    @callback
+    def persist_odometer(value: float) -> None:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "odometer_high_water_km": value}
+        )
+
+    coordinator.persist_odometer = persist_odometer
     await coordinator.async_config_entry_first_refresh()
 
     if coordinator.profile:

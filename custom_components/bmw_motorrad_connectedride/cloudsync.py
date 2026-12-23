@@ -10,6 +10,7 @@ BIKES_PATH = "/cnrd/cloudsync/v2/bikes"
 TRACKS_PATH = "/cnrd/cloudsync/v2/recordedTracks"
 # Field reference: https://github.com/perstromqvist/bmw-ce04-ha/blob/main/custom_components/bmw_ce04/docs/cloudsync_fields.md
 BIKE_FIELDS = {
+    "_lastChangedAt": (1, math.inf),
     "fuelLevel": (0, 100), "energyLevel": (0, 100),
     "remainingRange": (0, 2_000_000), "remainingRangeElectric": (0, 2_000_000),
     "totalMileage": (0, math.inf), "trip1": (0, math.inf),
@@ -62,7 +63,7 @@ def status(item: dict, field: str, bounds: tuple[float, float]) -> str:
 
 def parse(profile, item: dict):
     """Parse only documented fields from the uniquely matched motorcycle."""
-    from datetime import UTC, datetime
+    from datetime import UTC, datetime, timedelta
     from .models import BikeData
     from .motorcycles import lookup
 
@@ -98,9 +99,9 @@ def parse(profile, item: dict):
         lat = lon = None
     color = item.get("color")
     import re
-    if not isinstance(color, str) or not re.fullmatch(r"[A-Z0-9]{3,8}", color):
+    if not isinstance(color, str) or not re.fullmatch(r"[A-Z0-9]{3,8}(?:-[A-Z0-9]{3,12})?", color):
         color = None
-    return BikeData(
+    bike = BikeData(
         bike_id=profile.vin, vin=profile.vin, name=profile.name, type_key=type_key, color=color,
         fuel_level=None if electric else num("fuelLevel"),
         energy_level=num("energyLevel") if electric else None,
@@ -116,3 +117,16 @@ def parse(profile, item: dict):
         source="CloudSync",
         charging_time_min=num("chargingTimeEstimationElectric") if electric else None,
     )
+    # Record modification is not a measurement; use only for diagnostics.
+    changed = time("_lastChangedAt")
+    if changed is not None and changed <= datetime.now(UTC) + timedelta(minutes=5):
+        bike.cloudsync_record_changed = changed
+    if bike.last_connected_time is not None and bike.last_connected_time > datetime.now(UTC) + timedelta(minutes=5):
+        bike.last_connected_time = None
+    from .freshness import TELEMETRY_FIELDS
+    for name in TELEMETRY_FIELDS:
+        if getattr(bike, name) is not None:
+            bike.field_sources[name] = "CloudSync"
+    if bike.latitude is not None and bike.longitude is not None:
+        bike.field_sources["location"] = "CloudSync"
+    return bike

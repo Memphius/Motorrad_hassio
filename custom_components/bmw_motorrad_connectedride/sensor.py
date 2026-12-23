@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .entity import BMWMotorradEntity
 from .models import BikeData
 from .motorcycles import lookup
+from .freshness import metadata, reference
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -25,6 +26,18 @@ class BMWMotorradSensorDescription(SensorEntityDescription):
 
 
 SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
+    BMWMotorradSensorDescription(key="last_api_update", translation_key="last_api_update",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda bike: bike.last_api_update),
+    BMWMotorradSensorDescription(key="cardata_timestamp", translation_key="cardata_timestamp",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda bike: bike.cardata_timestamp),
+    BMWMotorradSensorDescription(key="cloudsync_record_changed", translation_key="cloudsync_record_changed",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda bike: bike.cloudsync_record_changed),
+    BMWMotorradSensorDescription(key="location_timestamp", translation_key="location_timestamp",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda bike: reference(bike, "location")[0]),
     BMWMotorradSensorDescription(key="total_connected_distance", translation_key="total_connected_distance",
         device_class=SensorDeviceClass.DISTANCE, native_unit_of_measurement=UnitOfLength.KILOMETERS,
         state_class=SensorStateClass.TOTAL, value_fn=lambda bike: bike.total_connected_distance_km),
@@ -179,7 +192,25 @@ class BMWMotorradSensor(BMWMotorradEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
+        if self.entity_description.key == "last_api_update":
+            return self.native_value is not None
         return super().available and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        key = self.entity_description.key
+        fields = {"total_connected_distance": "total_connected_distance_km",
+                  "total_connected_duration": "total_connected_duration_s",
+                  "charging_time": "charging_time_min", "remaining_range": "remaining_range_km",
+                  "remaining_range_electric": "remaining_range_electric_km",
+                  "total_mileage": "total_mileage_km", "trip1": "trip1_km",
+                  "next_service_remaining_distance": "next_service_remaining_distance_km",
+                  "location_timestamp": "location"}
+        field = fields.get(key, key + "_bar" if key.startswith("tire_pressure_") else key)
+        attrs = metadata(self.bike, field)
+        if key == "total_mileage" and self.bike.odometer_regression:
+            attrs["regression_rejected"] = True
+        return attrs or None
 
     @property
     def native_value(self):

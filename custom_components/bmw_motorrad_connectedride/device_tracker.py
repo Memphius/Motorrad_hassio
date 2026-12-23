@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import BMWMotorradEntity
+from .freshness import metadata
 
 
 class BMWMotorradTracker(BMWMotorradEntity, TrackerEntity):
@@ -20,7 +21,8 @@ class BMWMotorradTracker(BMWMotorradEntity, TrackerEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.latitude is not None and self.longitude is not None
+        return (super().available and self.latitude is not None and self.longitude is not None
+                and metadata(self.bike, "location").get("freshness") in ("recent", "recent_connection_unverified"))
 
     @property
     def latitude(self):
@@ -29,6 +31,10 @@ class BMWMotorradTracker(BMWMotorradEntity, TrackerEntity):
     @property
     def longitude(self):
         return self.bike.longitude
+
+    @property
+    def extra_state_attributes(self):
+        return metadata(self.bike, "location")
 
     @property
     def source_type(self):

@@ -793,7 +793,7 @@ class CloudSyncRuntimeTests(IsolatedAsyncioTestCase):
              "trip1": 201000, "tirePressureFront": 2.4, "tirePressureRear": 2.9,
              "totalConnectedDuration": 3600, "totalConnectedDistance": 125000,
              "lastConnectedTime": 1700000000, "lastActivatedTime": 0,
-             "lastConnectedLat": 51.0, "lastConnectedLon": 4.0, "color": "P0TEST"}]}))
+             "lastConnectedLat": 51.0, "lastConnectedLon": 4.0, "color": "P0TEST"}]}), (403, {}))
         e = types.SimpleNamespace(data={**BASE, "cardata_profile": p.storage()}, options={})
         co = coordinator.BMWMotorradCoordinator(None,e,c)
         bike = (await co._async_update_data())[self.VIN]
@@ -806,7 +806,7 @@ class CloudSyncRuntimeTests(IsolatedAsyncioTestCase):
         self.assertIsNone(bike.last_activated_time)
         self.assertEqual(bike.last_connected_time.timestamp(), 1700000000)
         self.assertEqual(bike.raw, {})
-        self.assertEqual(len(c._session.calls), 1)
+        self.assertEqual(len(c._session.calls), 2)
 
     async def test_reject_duplicate_and_unmatched(self):
         for rows in ([{"vin": "other", "fuelLevel": 80}], [{"vin": self.VIN}]*2):
@@ -835,3 +835,80 @@ class CloudSyncRuntimeTests(IsolatedAsyncioTestCase):
                 self.assertTrue(model.author and model.license)
                 photo = Path("custom_components/bmw_motorrad_connectedride/images") / model.photo
                 self.assertTrue(photo.read_bytes().startswith(b"\xff\xd8"))
+
+
+class FreshnessTests(TestCase):
+    def setUp(self):
+        self.p = api.cardata.Profile("WB10A123456789012", "Test", "0M21", "private-container")
+        self.f = importlib.import_module(PKG + ".freshness")
+
+    def cloud(self, **kw):
+        return api.cloudsync.parse(self.p, {"lastConnectedTime": 1700000000,
+            "fuelLevel": 81, "totalMileage": 10000000, "remainingRange": 244000,
+            "lastConnectedLat": 51.0, "lastConnectedLon": 4.0, **kw})
+
+    def card(self, **kw):
+        return api.cardata.parse(self.p, {
+            api.cardata.DISTANCE: {"value": "11000", "unit": "km", "timestamp": "2024-01-02T00:00:00Z"},
+            api.cardata.RANGE: {"value": "144", "unit": "km", "timestamp": "2024-01-02T00:00:00Z"},
+            **kw})
+
+    def test_select_individual_fields(self):
+        b = self.f.merge(self.cloud(), self.card())
+        self.assertEqual((b.total_mileage_km, b.remaining_range_km, b.fuel_level), (11000,144,81))
+        self.assertEqual(b.source, "CloudSync + CarData")
+        self.assertEqual(b.field_sources["fuel_level"], "CloudSync")
+        self.assertEqual(b.field_sources["remaining_range_km"], "CarData")
+        self.assertEqual(self.f.metadata(b, "fuel_level")["timestamp_kind"], "bluetooth_connection")
+        self.assertEqual(self.f.metadata(b, "fuel_level")["freshness"], "stale")
+        self.assertEqual(self.f.metadata(b, "remaining_range_km")["timestamp_kind"], "measurement")
+
+    def test_later_bluetooth_only_hint_not_api_measurement(self):
+        b = self.f.merge(self.cloud(lastConnectedTime=1730000000), self.card())
+        self.assertEqual(b.remaining_range_km, 244)
+        self.assertEqual(b.total_mileage_km, 11000)
+        self.assertNotIn("remaining_range_km", b.field_times)
+        self.assertEqual(self.f.metadata(b, "remaining_range_km")["timestamp_kind"], "bluetooth_connection")
+
+    def test_location_pair_and_staleness(self):
+        b = self.f.merge(self.cloud(), self.card(**{
+            api.cardata.LAT: {"value": "53", "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"},
+            api.cardata.LON: {"value": "5", "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"}}))
+        self.assertEqual((b.latitude,b.longitude),(53,5))
+        self.assertEqual(self.f.metadata(b, "location")["freshness"], "stale")
+        b = self.f.merge(self.cloud(), self.card(**{
+            api.cardata.LAT: {"value": "53", "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"}}))
+        self.assertEqual((b.latitude,b.longitude),(51,4))
+
+    def test_persistent_guard_and_record_timestamp_not_measurement(self):
+        b = self.cloud(_lastChangedAt=1730000000000)
+        self.assertEqual(b.cloudsync_record_changed.timestamp(),1730000000)
+        self.assertIsNone(b.data_timestamp)
+        self.assertEqual(self.f.guard_odometer(b, 11000),11000)
+        self.assertIsNone(b.total_mileage_km)
+        self.assertTrue(b.odometer_regression)
+
+    def test_mismatched_identity(self):
+        c = self.card()
+        c.bike_id = "other"
+        with self.assertRaises(ValueError):
+            self.f.merge(self.cloud(),c)
+
+
+class RefreshRuntimeTests(IsolatedAsyncioTestCase):
+    async def test_manual_refresh_does_not_repeat_cardata_within_hour(self):
+        p = api.cardata.Profile(CloudSyncProbeTests.VIN, "Test", "0M21", "private-container")
+        response = (200, {"items": [{"vin":p.vin, "fuelLevel": 42,"totalMileage":10000000}]})
+        card = (200, {"telematicData":{api.cardata.DISTANCE:{"value":"11000","unit":"km"}}})
+        c = CloudSyncProbeTests.make_client(self, response, card, response)
+        e = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
+        co = coordinator.BMWMotorradCoordinator(None,e,c)
+        saved=[]
+        co.persist_odometer=saved.append
+        first = (await co._async_update_data())[p.vin]
+        self.assertEqual(first.total_mileage_km,11000)
+        second = (await co._async_update_data())[p.vin]
+        self.assertEqual(second.total_mileage_km,11000)
+        self.assertEqual(len(c._session.calls),3)
+        self.assertEqual(saved,[11000])
+        self.assertFalse(await co.async_force_refresh())

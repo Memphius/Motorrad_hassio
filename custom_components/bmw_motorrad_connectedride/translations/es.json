@@ -136,6 +136,18 @@
       },
       "data_source": {
         "name": "Fuente de datos"
+      },
+      "last_api_update": {
+        "name": "Última lectura API correcta"
+      },
+      "cardata_timestamp": {
+        "name": "Marca temporal de medición CarData"
+      },
+      "cloudsync_record_changed": {
+        "name": "Registro CloudSync modificado"
+      },
+      "location_timestamp": {
+        "name": "Marca temporal de referencia de ubicación"
       }
     },
     "binary_sensor": {
@@ -167,6 +179,10 @@
     "cloudsync_probe": {
       "name": "Diagnóstico CloudSync",
       "description": "Prueba una vez la autorización existente. Solo se registran la disponibilidad de campos y el estado HTTP. No se modifica la motocicleta ni los contenedores."
+    },
+    "force_update": {
+      "name": "Actualizar datos de la nube",
+      "description": "Volver a leer datos de BMW. No activa la moto. Espera de cinco minutos; CarData como máximo una vez por hora."
     }
   }
 }

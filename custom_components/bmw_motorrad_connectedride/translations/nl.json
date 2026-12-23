@@ -136,6 +136,18 @@
       },
       "data_source": {
         "name": "Gegevensbron"
+      },
+      "last_api_update": {
+        "name": "Laatste geslaagde API-opvraag"
+      },
+      "cardata_timestamp": {
+        "name": "CarData-meettijdstip"
+      },
+      "cloudsync_record_changed": {
+        "name": "CloudSync-record gewijzigd"
+      },
+      "location_timestamp": {
+        "name": "Referentietijdstip locatie"
       }
     },
     "binary_sensor": {
@@ -167,6 +179,10 @@
     "cloudsync_probe": {
       "name": "CloudSync-diagnose",
       "description": "Test de bestaande autorisatie eenmalig. Alleen veldbeschikbaarheid en HTTP-status worden gelogd. Geen wijzigingen aan motor of containers."
+    },
+    "force_update": {
+      "name": "Cloudgegevens verversen",
+      "description": "Lees BMW-cloudgegevens opnieuw. Activeert de motor niet. Wachttijd vijf minuten; CarData maximaal eenmaal per uur."
     }
   }
 }

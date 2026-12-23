@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import BMWMotorradEntity
 from .models import BikeData
+from .freshness import metadata
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -53,6 +54,13 @@ class BMWMotorradBinarySensor(BMWMotorradEntity, BinarySensorEntity):
     @property
     def available(self) -> bool:
         return super().available and self.is_on is not None
+
+    @property
+    def extra_state_attributes(self):
+        key = {"low_fuel": "fuel_level", "front_tire_pressure_low": "tire_pressure_front_bar",
+               "rear_tire_pressure_low": "tire_pressure_rear_bar",
+               "service_due_soon": "next_service_remaining_distance_km"}[self.entity_description.key]
+        return metadata(self.bike, key) or None
 
     @property
     def is_on(self) -> bool | None:

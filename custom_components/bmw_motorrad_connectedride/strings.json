@@ -136,6 +136,18 @@
       },
       "data_source": {
         "name": "Data source"
+      },
+      "last_api_update": {
+        "name": "Last successful API read"
+      },
+      "cardata_timestamp": {
+        "name": "CarData measurement timestamp"
+      },
+      "cloudsync_record_changed": {
+        "name": "CloudSync record modified"
+      },
+      "location_timestamp": {
+        "name": "Location reference timestamp"
       }
     },
     "binary_sensor": {
@@ -167,6 +179,10 @@
     "cloudsync_probe": {
       "name": "CloudSync diagnostic",
       "description": "Test the existing authorization once. Only field availability and HTTP status are logged. No vehicle or container changes."
+    },
+    "force_update": {
+      "name": "Refresh cloud data",
+      "description": "Read BMW cloud data again. Does not wake the bike. Five-minute cooldown; CarData at most once per hour."
     }
   }
 }

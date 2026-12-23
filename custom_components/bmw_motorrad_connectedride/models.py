@@ -44,6 +44,12 @@ class BikeData:
     raw: dict[str, Any] = field(repr=False)
 
     source: str = "legacy"
+    field_sources: dict[str, str] = field(default_factory=dict, repr=False)
+    field_times: dict[str, datetime] = field(default_factory=dict, repr=False)
+    last_api_update: datetime | None = None
+    cloudsync_record_changed: datetime | None = None
+    cardata_timestamp: datetime | None = None
+    odometer_regression: bool = False
     total_connected_duration_s: float | None = None
     charging_time_min: float | None = None
     fuel_liters: float | None = None

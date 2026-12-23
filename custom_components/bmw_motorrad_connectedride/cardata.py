@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 import math
 from typing import Any
 
@@ -102,7 +102,7 @@ def number(data: dict, key: str, units: dict[str, float], lo: float = 0, hi: flo
 def timestamp(item: Any) -> datetime | None:
     try:
         d = datetime.fromisoformat(item["timestamp"].replace("Z", "+00:00"))
-        return d if d.tzinfo else None
+        return d.astimezone(UTC) if d.tzinfo and 2000 <= d.year <= 2100 and d <= datetime.now(UTC) + timedelta(minutes=5) else None
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
 
@@ -133,9 +133,20 @@ def parse(profile: Profile, data: dict) -> BikeData:
     )
 
     # Timestamp corresponds to a usable measurement, not an empty or rejected field.
-    bike.data_timestamp = max(
-        (d for key, name in FIELD_MAP.items()
-         if getattr(bike, name) is not None and (d := timestamp(data.get(key))) is not None),
-        default=None,
-    )
+    for key, name in FIELD_MAP.items():
+        if getattr(bike, name) is not None:
+            bike.field_sources[name] = "CarData"
+            if (stamp := timestamp(data.get(key))) is not None:
+                bike.field_times[name] = stamp
+    if bike.latitude is not None and bike.longitude is not None:
+        # A location is a pair, not two independently selected measurements.
+        stamps = [bike.field_times.get(key) for key in ("latitude", "longitude")]
+        if None not in stamps and stamps[0] == stamps[1]:
+            bike.field_times["location"] = stamps[0]
+        else:
+            bike.field_times.pop("latitude", None)
+            bike.field_times.pop("longitude", None)
+        bike.field_sources["location"] = "CarData"
+    bike.data_timestamp = max(bike.field_times.values(), default=None)
+    bike.cardata_timestamp = bike.data_timestamp
     return bike

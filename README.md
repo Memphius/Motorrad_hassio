@@ -113,3 +113,37 @@ retain their individual licenses, separate from the software license.
   Wikimedia's resized JPEG, otherwise unmodified.
 
 No BMW press photos or app artwork have been redistributed.
+
+### 0.1.9.4 test build — source freshness and manual refresh
+
+Inspired by the update handling in [bmw-ce04-ha](https://github.com/perstromqvist/bmw-ce04-ha),
+this build distinguishes a successful API read, a CarData measurement timestamp,
+a Bluetooth connection and a CloudSync record modification. The record modification
+timestamp is exposed only if BMW actually returns it; it does not prove that the
+individual measurements changed.
+
+For an existing CarData profile, both sources are read on ordinary hourly polls.
+Individual overlapping readings use the CarData measurement timestamp and the
+CloudSync Bluetooth timestamp as a **heuristic**; a recent Bluetooth connection does
+not prove a fresh reading. An undated reading is not silently assigned the time
+of the API request. Each telemetry entity exposes source, timestamp kind, and
+freshness. The odometer uses the higher valid reading and a locally persisted
+high-water mark; lower readings are unavailable, not treated as a mileage reset.
+If the odometer is physically replaced, a future explicit reset/migration is
+needed. The old statistics are not rewritten.
+
+The last-known tracker is unavailable if its reference time is missing or more
+than 24 hours old. This conservative policy prevents an old parked location from
+being mistaken for live presence; the location timestamp remains available for
+diagnosis. No vehicle/GPS commands are sent. Other stale measurements remain
+visible with their freshness metadata. The 24-hour threshold is a diagnostic
+policy, not a guarantee of accuracy.
+
+Action `bmw_motorrad_connectedride.force_update` requests a new cloud read.
+It does not wake the bike or force the phone to upload. A five-minute cooldown
+limits manual requests, and an in-memory hourly CarData read limit prevents
+ordinary manual requests from repeating CarData reads. Restarting HA resets
+that in-memory limit. The previously fetched CarData snapshot can be reused
+within that hour while retaining its original measurement times.
+The existing 0.1.9.3 photos remain reference photos; additional color-specific
+photos and ride summaries are not part of this test build.
