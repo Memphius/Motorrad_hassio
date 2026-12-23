@@ -1,0 +1,85 @@
+# Optional dashboard example. Replace EVERY example_* entity ID with your
+# actual entity ID (Settings > Devices & services > BMW Motorrad).
+# Paste into a NEW dashboard's raw configuration editor; do not overwrite
+# an existing dashboard. Remove unsupported entities.
+title: Motorrad
+views:
+  - title: Motorcycle
+    path: motorcycle
+    icon: mdi:motorbike
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Motorcycle
+            icon: mdi:motorbike
+          - type: picture-entity
+            entity: image.example_bmw_vehicle_image
+            show_state: false
+            name: BMW vehicle image
+            fit_mode: contain
+            grid_options:
+              columns: 12
+              rows: auto
+          - type: gauge
+            entity: sensor.example_fuel_level
+            name: Fuel
+            min: 0
+            max: 100
+            needle: true
+          - type: tile
+            entity: sensor.example_remaining_range
+            name: Remaining range
+          - type: tile
+            entity: sensor.example_total_mileage
+            name: Odometer
+          - type: tile
+            entity: sensor.example_trip_1
+            name: Trip
+          - type: tile
+            entity: sensor.example_tire_pressure_front
+            name: Front tyre pressure
+          - type: tile
+            entity: sensor.example_tire_pressure_rear
+            name: Rear tyre pressure
+          - type: tile
+            entity: sensor.example_next_service_remaining_distance
+            name: Service distance
+          - type: tile
+            entity: sensor.example_next_service_due_date
+            name: Service date
+      - type: grid
+        cards:
+          - type: heading
+            heading: Status and data freshness
+            icon: mdi:cloud-sync-outline
+          - type: entities
+            title: Advisory warnings
+            show_header_toggle: false
+            entities:
+              - binary_sensor.example_low_fuel
+              - binary_sensor.example_front_tire_pressure_low
+              - binary_sensor.example_rear_tire_pressure_low
+              - binary_sensor.example_service_due_soon
+          - type: entities
+            title: Cloud synchronization
+            show_header_toggle: false
+            entities:
+              - sensor.example_data_source
+              - sensor.example_last_successful_api_request
+              - sensor.example_cardata_timestamp
+              - sensor.example_last_connected_time
+          - type: button
+            name: Refresh cloud data
+            icon: mdi:refresh
+            tap_action:
+              action: perform-action
+              perform_action: bmw_motorrad_connectedride.force_update
+              confirmation:
+                text: Read BMW cloud data again?
+          - type: markdown
+            content: >
+              Cloud readings can be delayed. Warnings are advisory only.
+              Check cold tyre pressures and the motorcycle display before riding.

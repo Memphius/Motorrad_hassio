@@ -1,7 +1,7 @@
 # BMW Motorrad ConnectedRide for Home Assistant
 
 
-An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. Version 0.1.9.2 is a test build, not the stable 0.2.0 release.
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. The 0.1.9.7 test series is in live validation; 0.2.0 is the planned first stable release.
 
 ## Requirements
 
@@ -11,16 +11,86 @@ An independent, read-only Home Assistant custom integration for compatible BMW M
 - During the test series, exactly one primary mapped motorcycle on the BMW account.
 - Home Assistant 2026.3+ for locally supplied brand images.
 
-## Installation
+## Installation (recommended: HACS)
 
-1. Open HACS and add this repository as a custom integration.
-2. Install BMW Motorrad ConnectedRide and restart Home Assistant.
-3. In **Settings > Devices & services**, add or reauthenticate BMW Motorrad ConnectedRide.
-4. Enter your own CarData client ID. Keep TLS certificate verification enabled and the official BMW authorization host.
-5. Follow the device authorization link, enter the displayed code if requested, approve the device and submit again.
-6. If needed, explicitly approve the creation of one expanded CarData container. This includes location data. An existing integration-owned container is reused; no other container is edited or deleted. If expansion is not confirmed, an existing odometer test container can be reused.
+1. Sign in with your own BMW ID and verify that the motorcycle is linked to your account.
+   Open the [BMW CarData portal](https://bmw-cardata.bmwgroup.com/) and obtain your own
+   CarData API client ID and subscription if available in your region. Check
+   [BMW Motorrad CarData](https://www.bmw-motorrad.nl/nl/service/bmw-motorrad-cardata.html)
+   for motorcycle data consent. Never paste passwords or access tokens into GitHub.
+2. In HACS, open **Custom repositories** and add
+   `https://github.com/Memphius/Motorrad_hassio` with category **Integration**.
+   Download BMW Motorrad ConnectedRide. No shell script is required.
+3. Restart Home Assistant. Open **Settings > Devices & services > Add integration**
+   and select **BMW Motorrad ConnectedRide**.
+4. Enter your own CarData client ID; leave the official endpoints and TLS verification enabled.
+5. Follow the device authorization link, approve the device in BMW's portal, and submit again.
+6. If prompted, review and explicitly approve the expanded CarData container (including
+   location). Existing integration-owned containers can be reused; unrelated containers
+   are not modified or deleted. Denying expansion can limit data availability.
+7. Open the integration's device page to see the available entities. A successful
+   login does not guarantee that all telemetry is exposed. Allow time for the BMW app
+   and motorcycle to synchronize.
 
-For manual installation, copy `custom_components/bmw_motorrad_connectedride` into Home Assistant's `custom_components` directory and restart.
+**Updating:** use HACS to download a release, then restart HA. Keep a configuration
+backup and use the previously working release if rollback is necessary.
+Do not reset or delete your integration merely to update it.
+
+**Manual installation:** download the selected release source archive, extract it,
+copy only the complete `custom_components/bmw_motorrad_connectedride` directory into
+your HA configuration's `custom_components` directory, and restart. Follow steps 3–7.
+Do not overwrite other custom components. HACS is preferred for automatic update tracking.
+
+## Optional dashboard and automation blueprint
+
+- [Example dashboard (YAML)](examples/dashboard.yaml): a mobile-friendly native HA
+  dashboard with a vehicle photo, range, odometer, tyre pressure, service information,
+  warnings and cloud freshness. Create a **new** dashboard and paste the YAML into its
+  raw configuration editor. Replace all `example_*` entity IDs with your own (from the
+  integration's device page); remove unsupported entities and choose the model-reference
+  image instead of the BMW image if desired. Neither custom cards nor an extra HACS
+  frontend repository are needed. Do not overwrite an existing dashboard. To use it
+  with an electric model, substitute available battery and electric-range entities.
+- [Low tyre pressure blueprint](blueprints/automation/motorrad/low_tyre_pressure.yaml):
+  in **Settings > Automations & scenes > Blueprints > Import blueprint**, paste the
+  [GitHub blueprint URL](https://github.com/Memphius/Motorrad_hassio/blob/main/blueprints/automation/motorrad/low_tyre_pressure.yaml).
+  Create an automation, select your front/rear low-pressure sensors and notification
+  actions. It triggers on off-to-on transitions, not continuously. By default it
+  ignores stale/unknown data and unverified Bluetooth-derived age hints; the latter
+  can be enabled explicitly. It does not notify for an already-on sensor until a new
+  off-to-on transition. The fixed thresholds (front below 2.0 bar, rear below 2.3 bar)
+  are generic integration advisories, not manufacturer-recommended pressures.
+  Verify cold tyre pressure on the motorcycle itself.
+
+HACS installs only the integration. The dashboard and blueprint are separate,
+opt-in examples; installation does not edit your dashboards or activate automations.
+
+## Troubleshooting and diagnostics
+
+- [BMW CarData API guide](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation)
+- [BMW CarData API Swagger / diagnostic endpoint reference](https://bmw-cardata.bmwgroup.com/customer/public/api-specification)
+- [BMW telematics catalogue](https://www.bmw.nl/nl-nl/mybmw/public/cardata-telematic-catalogue/)
+- In Home Assistant **Developer tools > Actions**, run
+  `bmw_motorrad_connectedride.cardata_capabilities` or
+  `bmw_motorrad_connectedride.cloudsync_probe` only when troubleshooting.
+  Find the redacted summary in **Settings > System > Logs**. Do not repeatedly
+  run diagnostics; they use your account's quota. There is no separate HA
+  downloadable diagnostics implementation yet.
+- For HTTP 403, verify the BMW client subscription, consent, account and region.
+  For HTTP 429, wait for the account quota to reset rather than restarting or retrying.
+- Report issues with the integration and HA version, source, HTTP status, and
+  redacted field availability. Do not include VINs, coordinates, tokens, private
+  images or raw configuration entries.
+
+## Vehicle images and model codes
+
+The BMW image is requested by vehicle identifier from the official image endpoint.
+The model/type/paint-code sensors report the values received from BMW; the image
+is not selected locally based on paint code. A valid image does not prove that
+every trim, accessory or paint option matches. The separately licensed reference
+photos are selected by exact recognized model type code, not paint code. Unknown
+codes never trigger a guessed reference photo. Report a mismatch with the model
+and non-identifying type/paint code, without supplying vehicle identifiers.
 
 ## Entities and availability
 
@@ -40,15 +110,15 @@ The API supplies only data BMW makes available for the particular motorcycle. Th
 
 Existing entity IDs are retained where their unique IDs and vehicle identity match. Unsupported values remain unavailable. A recent successful API request does not mean the underlying vehicle data is recent. Use the vehicle data timestamp to check freshness.
 
-## Experimental CloudSync diagnostic (0.1.9.2)
+## Optional CloudSync diagnostic
 
 Run `bmw_motorrad_connectedride.cloudsync_probe` from Developer Tools > Actions after loading one CarData profile. It uses the current token for at most two read-only requests to the BMW ConnectedRide host, stops if access is denied, and records only fixed field labels and statuses. No raw telemetry or identity data is logged. It never replaces existing sensor values or modifies containers.
 
-Field reference: [bmw-ce04-ha CloudSync documentation](https://github.com/perstromqvist/bmw-ce04-ha/blob/main/custom_components/bmw_ce04/docs/cloudsync_fields.md). CloudSync support is experimental and not guaranteed by BMW CarData authorization.
+Field reference: [bmw-ce04-ha CloudSync documentation](https://github.com/perstromqvist/bmw-ce04-ha/blob/main/custom_components/bmw_ce04/docs/cloudsync_fields.md). The diagnostic is optional; current test builds also use CloudSync during normal polling where authorization permits, as described below.
 
 ## Polling and privacy
 
-CarData polls at most once per hour in normal operation (24 requests per day); initial setup, restarts, reauthentication and other API clients also use BMW's account-wide quota. Token renewal is persisted by Home Assistant. Tokens, VINs and GPS coordinates are never printed in integration diagnostic logs. Credentials and the vehicle profile are necessarily stored privately in Home Assistant configuration entries; do not share raw configuration backups.
+Normal CarData telemetry polls are limited to once per hour (approximately 24 telemetry requests per day per configured profile); image, setup, restart, reauthentication, diagnostics and other API clients can also use BMW's account-wide quota. Token renewal is persisted by Home Assistant. Tokens, VINs and GPS coordinates are never printed in integration diagnostic logs. Credentials and the vehicle profile are necessarily stored privately in Home Assistant configuration entries; do not share raw configuration backups.
 
 The diagnostic log reports only allowlisted field labels, availability categories and known measurement units. It contains no measurement values, arbitrary response keys or identifiers. CarData container creation requires explicit confirmation, is not automatically retried and does not issue a vehicle command.
 

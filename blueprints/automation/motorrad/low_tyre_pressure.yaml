@@ -1,0 +1,59 @@
+blueprint:
+  name: BMW Motorrad – Low tyre pressure notification
+  description: >
+    Notify when a selected low-pressure binary sensor changes from off to on.
+    The integration's fixed advisory thresholds are not model-specific BMW
+    warnings. Cloud readings can be delayed. Never rely on this automation
+    instead of checking tyre pressures directly.
+  domain: automation
+  source_url: https://github.com/Memphius/Motorrad_hassio/blob/main/blueprints/automation/motorrad/low_tyre_pressure.yaml
+  input:
+    low_pressure_sensors:
+      name: Low tyre pressure sensors
+      description: Select the motorcycle's front and/or rear low-pressure binary sensors.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              integration: bmw_motorrad_connectedride
+          multiple: true
+    allow_connection_hint:
+      name: Allow recent Bluetooth connection as an age hint
+      description: >
+        Off requires a recent measurement timestamp. On also allows a recent
+        connection timestamp, which does not establish when the reading was taken.
+        Unknown and stale readings are always excluded.
+      default: false
+      selector:
+        boolean: {}
+    notification_actions:
+      name: Notification actions
+      description: >
+        Choose your mobile notification or another action. Default creates a
+        persistent Home Assistant notification. Use {{ trigger.to_state.name }}
+        to identify the warning in a custom message.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: BMW Motorrad – Check tyre pressure
+            message: >
+              {{ trigger.to_state.name }} is on. Check actual tyre pressure
+              on the motorcycle. Cloud values may be delayed.
+      selector:
+        action: {}
+mode: queued
+max: 10
+variables:
+  allow_connection_hint: !input allow_connection_hint
+trigger:
+  - platform: state
+    entity_id: !input low_pressure_sensors
+    from: "off"
+    to: "on"
+condition:
+  - condition: template
+    value_template: >
+      {% set reading = trigger.to_state.attributes.get('freshness') %}
+      {{ reading == 'recent' or
+         (allow_connection_hint and reading == 'recent_connection_unverified') }}
+action: !input notification_actions
