@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import math
+import re
 from typing import Any
 
 from .models import BikeData
@@ -42,9 +43,63 @@ _SAFE_UNITS = frozenset({"km", "m", "mi", "%", "percent", "degrees", "degree", "
                         "l", "liter", "litre", "v", "mv", "celsius", "°c", "c", "bar", "kpa", "psi"})
 
 
-def descriptor_report(data: dict, bike: BikeData) -> dict[str, str | int]:
+# Known catalogue placeholders are not measurements. Never echo arbitrary text.
+_PLACEHOLDERS = frozenset({"-na-", "n/a", "na", "invalid", "unknown", "null", "none", "not_available", "unavailable"})
+_EMBEDDED_UNITS = {
+    FUEL_L: {"l":1, "liter":1, "litre":1, "liters":1, "litres":1},
+    SERVICE: {"km":1, "m":.001, "mi":1.609344},
+}
+
+
+def value_kind(raw: Any) -> str:
+    if raw is None:
+        return "null"
+    if isinstance(raw, bool):
+        return "boolean"
+    if isinstance(raw, (int, float)):
+        try:
+            return "number" if math.isfinite(float(raw)) else "nonfinite"
+        except (OverflowError, ValueError):
+            return "nonfinite"
+    if not isinstance(raw, str):
+        return "object" if isinstance(raw, dict) else "array" if isinstance(raw, list) else "other"
+    value = raw.strip()
+    if not value:
+        return "blank"
+    if value.lower() in _PLACEHOLDERS:
+        return "placeholder"
+    try:
+        return "numeric_string" if math.isfinite(float(value)) else "nonfinite"
+    except (ValueError, OverflowError):
+        pass
+    if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*[A-Za-z%°]+", value):
+        return "number_with_unit"
+    if re.fullmatch(r"DIRECT_[+-]?(?:\d+(?:\.\d*)?|\.\d+)", value, re.I):
+        return "encoded_numeric"
+    return "text"
+
+
+def embedded_measurement(key: str, item: dict) -> tuple[float,str] | None:
+    """Only explicit units embedded in the value, never assume regional units."""
+    raw, unit = item.get("value"), item.get("unit")
+    if key not in _EMBEDDED_UNITS or (unit is not None and not (isinstance(unit, str) and not unit.strip())):
+        return None
+    if not isinstance(raw, str):
+        return None
+    match = re.fullmatch(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*([A-Za-z]+)", raw.strip())
+    if not match:
+        return None
+    unit = match[2].lower()
+    if unit not in _EMBEDDED_UNITS[key]:
+        return None
+    value = float(match[1]) * _EMBEDDED_UNITS[key][unit]
+    return (value, unit) if math.isfinite(value) else None
+
+
+def descriptor_report(data: dict, bike: BikeData) -> dict[str, Any]:
     """Describe only fixed schema fields, never log raw value, unknown key or unit."""
-    report: dict[str, str | int] = {}
+    report: dict[str, Any] = {}
+    details = {}
     report["returned"] = sum(key in data for key in DESCRIPTORS)
     report["unknown_count"] = sum(key not in FIELD_MAP for key in data)
     for key, name in FIELD_MAP.items():
@@ -58,13 +113,18 @@ def descriptor_report(data: dict, bike: BikeData) -> dict[str, str | int]:
         raw_unit = item.get("unit")
         unit = raw_unit.strip().lower() if isinstance(raw_unit, str) else ""
         unit = unit if unit in _SAFE_UNITS else "missing" if not unit else "other"
-        if item.get("value") is None or item.get("value") == "":
+        kind = value_kind(item.get("value"))
+        details[name] = {"value_kind": kind,
+                         "timestamp": "valid" if timestamp(item) else "missing_or_invalid",
+                         "unit_source": "embedded" if embedded_measurement(key, item) else "field" if unit not in ("missing","other") else unit}
+        if kind in ("null", "blank", "placeholder"):
             status = "empty"
         elif getattr(bike, name) is not None:
             status = "valid"
         else:
             status = "unmapped"
         report[name] = f"{status}:{unit}"
+    report["details"] = details
     return report
 
 
@@ -89,7 +149,11 @@ def number(data: dict, key: str, units: dict[str, float], lo: float = 0, hi: flo
         # BMW's odometer sometimes has no unit in the catalogue. Do not guess.
         unit = item.get("unit")
         if not isinstance(unit, str) or unit.lower().strip() not in units:
-            return None
+            embedded = embedded_measurement(key, item)
+            if embedded is None:
+                return None
+            value, _ = embedded
+            return value if lo <= value <= hi else None
         raw = item.get("value")
         if isinstance(raw, bool):
             return None

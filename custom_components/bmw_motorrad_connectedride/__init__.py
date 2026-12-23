@@ -51,7 +51,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             return
         runtime = active[0]
         report = await runtime.client.async_probe_cardata_capabilities(runtime.coordinator.profile)
-        _LOGGER.warning("CarData capabilities (read-only): %s", report)
+        _LOGGER.warning("CarData capabilities (read-only): %s",
+                        {key: value for key, value in report.items() if key != "tyre_details"})
+        for slot, details in report.get("tyre_details", {}).items():
+            _LOGGER.warning("CarData tyre detail %s: %s", slot, details)
 
     async def force_update(call) -> None:
         for entry in hass.config_entries.async_entries(DOMAIN):

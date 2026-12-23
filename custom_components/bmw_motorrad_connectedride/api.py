@@ -17,7 +17,7 @@ import aiohttp
 
 from .const import BIKES_ENDPOINT_TMPL, DEFAULT_AUTH_HOST, DEVICE_CODE_ENDPOINT, SCOPES, TOKEN_ENDPOINT
 from .models import BikeData
-from . import cardata, cloudsync
+from . import cardata, cloudsync, tyres
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
@@ -387,7 +387,9 @@ class BMWMotorradApiClient:
         report = cardata.descriptor_report(telematics, bike)
         if report != self._last_cardata_report:
             # One schema summary at startup and when availability changes.
-            _LOGGER.warning("CarData field availability: %s", report)
+            _LOGGER.warning("CarData field availability: %s", {k: v for k, v in report.items() if k != "details"})
+            for field, detail in report["details"].items():
+                _LOGGER.warning("CarData field detail %s: %s", field, detail)
             self._last_cardata_report = report
         return bike
 
@@ -598,13 +600,7 @@ class BMWMotorradApiClient:
                 report["tyre_error"] = error_code(data)
             else:
                 report["tyre_schema"] = [key for key in ("passengerCar", "errors") if isinstance(data, dict) and key in data]
-                passenger = data.get("passengerCar") if isinstance(data, dict) else None
-                mounted = passenger.get("mountedTyres") if isinstance(passenger, dict) else None
-                report["mounted_tyre_slots"] = [key for key in ("frontLeft", "frontRight", "rearLeft", "rearRight")
-                                                 if isinstance(mounted, dict) and isinstance(mounted.get(key), dict)
-                                                 and mounted[key]]
-                errors = data.get("errors") if isinstance(data, dict) else None
-                report["tyre_error_count"] = len(errors) if isinstance(errors, list) else 0
+                report.update(tyres.summarize(data))
             if status in (401, 429) or report.get("tyre_error") in ("CU-103", "CU-104", "CU-429"):
                 report["result"] = "authorization_or_quota"
                 return report

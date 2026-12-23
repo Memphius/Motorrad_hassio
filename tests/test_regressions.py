@@ -1016,3 +1016,40 @@ class CapabilitiesTests(IsolatedAsyncioTestCase):
         self.assertEqual(r["mounted_tyre_slots"],["frontLeft"])
         self.assertEqual(r["tyre_error_count"],1)
         self.assertNotIn("private",repr(r))
+
+    def test_explicit_embedded_units_and_missing_unit(self):
+        c = api.cardata
+        p = self.profile()
+        data = {c.FUEL_L: {"value": "7.5 L", "unit": ""},
+                c.SERVICE: {"value": "100 mi"},
+                c.FUEL: {"value": "INVALID", "unit": "percent"},
+                c.FRONT_LEFT: {"value": "-NA-", "unit": "kPa"}}
+        bike = c.parse(p, data)
+        self.assertEqual(bike.fuel_liters, 7.5)
+        self.assertAlmostEqual(bike.next_service_remaining_distance_km, 160.9344)
+        self.assertIsNone(bike.fuel_level)
+        self.assertIsNone(bike.tire_pressure_front_left_bar)
+        r = c.descriptor_report(data, bike)
+        self.assertEqual(r["details"]["fuel_liters"]["unit_source"], "embedded")
+        self.assertEqual(r["details"]["fuel_level"]["value_kind"], "placeholder")
+        self.assertEqual(r["details"]["tire_pressure_front_left_bar"]["value_kind"], "placeholder")
+        for raw in ("7.5", "DIRECT_7.5", "7.5 gal", "7.5 private"):
+            data[c.FUEL_L] = {"value": raw}
+            self.assertIsNone(c.parse(p, data).fuel_liters)
+        data[c.FUEL_L] = {"value":"7.5 L","unit":"private"}
+        self.assertIsNone(c.parse(p,data).fuel_liters)
+
+    def test_tyre_templates_and_real_value_kinds(self):
+        from custom_components.bmw_motorrad_connectedride.tyres import summarize
+        r = summarize({"passengerCar":{"mountedTyres":{
+            "frontLeft":{"label":"private", "dimension":{"label":"private","value":None},
+                         "tyreWear":{"value":"-NA-", "dueMileage":0,"unit":"private"}},
+            "rearRight":{"tread":{"manufacturer":"private"},"unknown":"private"},
+            "private": {"data":"private"}}}, "errors":[{"id":"private"}]})
+        self.assertEqual(r["mounted_tyre_slots"],["frontLeft","rearRight"])
+        self.assertEqual(r["tyre_details"]["frontLeft"]["dimension"],{"value":"null"})
+        self.assertEqual(r["tyre_details"]["frontLeft"]["tyreWear"]["value"],"placeholder")
+        self.assertEqual(r["tyre_details"]["frontLeft"]["tyreWear"]["dueMileage"],"number")
+        self.assertEqual(r["tyre_details"]["rearRight"],{"tread":{"manufacturer":"text"}})
+        self.assertNotIn("private",repr(r))
+        self.assertEqual(summarize(None)["tyre_details"],{})

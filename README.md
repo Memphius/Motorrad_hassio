@@ -196,3 +196,27 @@ and error counts only. The tyre endpoint uses a passenger-car schema, so no
 motorcycle tyre-wear or pressure sensor is inferred from HTTP 200 alone.
 Electric charging-history and charging-settings endpoints are not queried
 for combustion motorcycles. No new container or location permissions are created.
+
+### 0.1.9.7 test build — missing telemetry and tyre schema
+
+Existing CarData reads now distinguish null/blank values, catalogue
+placeholders, numeric values, encoded text, explicit units and timestamps.
+The logs only include schema-approved field names and categorical results,
+never measurement values or unknown response keys. A numeric fuel-volume
+value without its unit remains unavailable: the catalogue allows both litres
+and gallons. A value explicitly carrying a recognised litre unit may be
+decoded. The same applies to service distance with explicit km or mi.
+No assumptions are made from the account region or a placeholder.
+
+The existing manual capabilities diagnostic now reports the type/presence of
+known mounted-tyre properties per position, without raw values, labels or
+identifiers. The passenger-car layout is not interpreted as motorcycle wheel
+mapping; no invented pressure or wear sensors are added. It still uses a
+maximum of three requests, no additional containers or credentials.
+
+The live diagnosis and 24-hour test must determine whether more telemetry is
+returned. Other descriptor candidates (tyre target pressure, tyre temperature,
+fuel consumption and service information) were identified in the general BMW
+catalogue, but have not been added to the account because motorcycle support
+and units must first be established. See the [API guide](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation)
+and [catalogue snapshot](https://github.com/JustChr/BavarianData/blob/main/custom_components/bavariandata/catalogue.json).
