@@ -3,19 +3,19 @@
     "step": {
       "user": {
         "title": "BMW Motorrad ConnectedRide",
-        "description": "Voer de BMW CarData client-ID en Motorrad endpoint-instellingen in.",
+        "description": "Voer de BMW CarData-client-ID en verbindingsinstellingen in. De officiële BMW-autorisatiehost gebruikt CarData.",
         "data": {
-          "client_id": "Client ID",
+          "client_id": "Client-ID",
           "country": "Landcode (bijvoorbeeld nl-NL)",
           "api_host": "Motorrad API-host",
-          "auth_host": "BMW CarData auth-host",
-          "poll_interval": "Poll-interval (seconden, CarData minimaal 3600)",
-          "verify_ssl": "SSL verifiëren"
+          "auth_host": "BMW CarData-autorisatiehost",
+          "poll_interval": "Verversingsinterval (seconden, CarData minimaal 3600)",
+          "verify_ssl": "TLS-certificaat verifiëren (verplicht)"
         }
       },
       "authorize": {
         "title": "Apparaat autoriseren",
-        "description": "Open {verification_uri_complete} (of {verification_uri}), voer zo nodig de code {user_code} in, keur het apparaat goed en klik daarna opnieuw op verzenden."
+        "description": "Open {verification_uri_complete} (of {verification_uri}), voer zo nodig de code {user_code} in, keur het apparaat goed en druk opnieuw op Verzenden."
       },
       "reauth_confirm": {
         "title": "BMW Motorrad opnieuw verbinden",
@@ -23,33 +23,33 @@
       },
       "cardata_probe": {
         "title": "CarData-diagnose",
-        "description": "Het bestaande motorendpoint weigert toegang (403). Klik op verzenden om de officiële BMW CarData API eenmalig uit te lezen (maximaal 6 leesverzoeken). Er wordt niets aangemaakt of gewijzigd en er worden geen voertuignummers of tokens getoond."
+        "description": "Het oude motorendpoint gaf 403. Druk op Verzenden voor een eenmalige, alleen-lezen diagnose van BMW CarData (maximaal 6 verzoeken). Er wordt niets aangemaakt of gewijzigd; er worden geen VINs of tokens getoond."
       },
       "cardata_create_container": {
         "title": "Eén testcontainer aanmaken",
-        "description": "BMW herkent één primaire motorfiets. Verzenden maakt maximaal één CarData-container aan voor de kilometerstand, gevolgd door één leespoging. Dit wijzigt je BMW-account, niet je motor. Bij twijfel over de aanmaak wordt niet opnieuw geschreven. Sluit om te annuleren."
+        "description": "BMW herkent één primaire motorfiets. Druk op Verzenden om maximaal één CarData-testcontainer voor de kilometerstand aan te maken en één leespoging te doen. Dit wijzigt je BMW-account, niet je motor. Bij twijfel wordt de aanmaak niet automatisch herhaald. Sluit om te annuleren."
       },
       "cardata_extended": {
-        "title": "CarData motorentiteiten",
-        "description": "BMW herkent één primaire motorfiets. Kies of je één uitgebreidere container wilt aanmaken met beschikbare motorinformatie, inclusief locatie. De eerdere testcontainer blijft behouden. Bij een fout wordt niet automatisch opnieuw aangemaakt.",
+        "title": "CarData-motorentiteiten",
+        "description": "BMW herkent één primaire motorfiets. Kies of je één uitgebreidere container wilt aanmaken voor motorgegevens, inclusief locatie. De bestaande testcontainer blijft behouden. Een mislukte of onzekere aanmaak wordt niet automatisch herhaald.",
         "data": {
           "expand": "Uitgebreide container aanmaken (inclusief locatie)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Kon geen device code opvragen bij BMW.",
-      "authorize_failed": "Apparaatautorisatie is niet voltooid of het Motorrad-endpoint accepteerde het token niet.",
+      "cannot_connect": "Verbinding met BMW mislukt. Controleer de instellingen en probeer opnieuw.",
+      "authorize_failed": "BMW-autorisatie mislukt of het token is geweigerd.",
       "authorization_rejected": "BMW weigert autorisatie. Controleer de client-ID en het CarData API-abonnement.",
       "authorization_pending": "Autoriseer het apparaat en wacht het gevraagde interval voordat je opnieuw bevestigt.",
-      "forbidden": "BMW weigert toegang tot het motorendpoint (403). Controleer ConnectedRide, het CarData API-abonnement, account en regio. Een geslaagde login garandeert geen toegang tot dit endpoint.",
-      "no_bikes": "BMW retourneert geen motoren. Controleer het account en de voertuigkoppeling."
+      "forbidden": "BMW weigert toegang tot het motorendpoint (403). Controleer ConnectedRide, CarData API-abonnement, account en regio. Een geslaagde login garandeert geen toegang.",
+      "no_bikes": "BMW retourneert geen motorfietsen. Controleer het account en de voertuigkoppeling."
     },
     "abort": {
       "already_configured": "Deze client-ID is al geconfigureerd.",
       "authorization_expired": "Autorisatie is verlopen of geweigerd. Start de autorisatie opnieuw.",
       "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie.",
-      "cardata_probe_complete": "Diagnose afgerond, integratie niet gewijzigd.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; brand: {basic_brand}; shape: {basic_shape}; known fields: {basic_known_fields}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; create HTTP: {create_http}; created: {container_created}; odometer: {odometer_present}; result: {result}.",
+      "cardata_probe_complete": "Diagnose afgerond. Integratie ongewijzigd. Mapping HTTP: {mapping_http}; voertuigen: {mapped}; PRIMARY: {primary}; basisgegevens HTTP: {basic_http}; merk: {basic_brand}; vorm: {basic_shape}; bekende velden: {basic_known_fields}; motorfietsen: {motorcycles}; containers HTTP: {containers_http}; telemetrie HTTP: {telematics_http}; velden: {telematics_fields}; verzoeken: {requests}; aanmaak HTTP: {create_http}; aangemaakt: {container_created}; kilometerstand: {odometer_present}; resultaat: {result}.",
       "cardata_expansion_failed": "Container niet bevestigd. Controleer het BMW CarData-portaal voordat je opnieuw probeert.",
       "cardata_read_failed": "CarData uitlezen mislukt. Bestaande instellingen zijn niet gewijzigd."
     }
@@ -63,7 +63,7 @@
         "name": "Resterende actieradius"
       },
       "total_mileage": {
-        "name": "Odometer"
+        "name": "Kilometerstand"
       },
       "trip1": {
         "name": "Trip 1"
@@ -75,10 +75,10 @@
         "name": "Bandenspanning achter"
       },
       "next_service_due_date": {
-        "name": "Volgende service datum"
+        "name": "Volgende onderhoudsdatum"
       },
       "next_service_remaining_distance": {
-        "name": "Afstand tot service"
+        "name": "Afstand tot onderhoud"
       },
       "last_connected_time": {
         "name": "Laatst verbonden"
@@ -119,7 +119,7 @@
     },
     "binary_sensor": {
       "low_fuel": {
-        "name": "Lage brandstof"
+        "name": "Laag brandstofniveau"
       },
       "front_tire_pressure_low": {
         "name": "Bandenspanning voor laag"
@@ -128,7 +128,7 @@
         "name": "Bandenspanning achter laag"
       },
       "service_due_soon": {
-        "name": "Service binnenkort nodig"
+        "name": "Onderhoud binnenkort nodig"
       }
     },
     "device_tracker": {

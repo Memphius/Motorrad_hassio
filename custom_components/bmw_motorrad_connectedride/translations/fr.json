@@ -1,0 +1,140 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BMW Motorrad ConnectedRide",
+        "description": "Saisissez votre identifiant client BMW CarData et les paramètres de connexion. Le serveur officiel d’autorisation BMW utilise CarData.",
+        "data": {
+          "client_id": "Identifiant client",
+          "country": "Code pays (ex. fr-FR)",
+          "api_host": "Serveur API Motorrad",
+          "auth_host": "Serveur d’autorisation BMW CarData",
+          "poll_interval": "Intervalle d’actualisation (secondes, minimum CarData 3600)",
+          "verify_ssl": "Vérifier le certificat TLS (obligatoire)"
+        }
+      },
+      "authorize": {
+        "title": "Autoriser l’appareil",
+        "description": "Ouvrez {verification_uri_complete} (ou {verification_uri}), saisissez le code {user_code} si nécessaire, approuvez l’appareil puis validez à nouveau."
+      },
+      "reauth_confirm": {
+        "title": "Reconnecter BMW Motorrad",
+        "description": "Autorisez à nouveau le même compte BMW. Les entités et paramètres existants sont conservés."
+      },
+      "cardata_probe": {
+        "title": "Diagnostic CarData",
+        "description": "L’ancien point d’accès moto a renvoyé 403. Validez pour effectuer un diagnostic CarData ponctuel en lecture seule (6 requêtes maximum). Rien n’est créé ni modifié ; aucun VIN ni jeton n’est affiché."
+      },
+      "cardata_create_container": {
+        "title": "Créer un conteneur de test",
+        "description": "BMW identifie une moto principale. Validez pour créer au maximum un conteneur de test CarData pour le kilométrage et tenter une lecture. Votre compte BMW est modifié, pas la moto. Une création incertaine n’est pas relancée automatiquement. Fermez pour annuler."
+      },
+      "cardata_extended": {
+        "title": "Entités moto CarData",
+        "description": "BMW identifie une moto principale. Choisissez de créer ou non un conteneur étendu pour les données de la moto, y compris sa localisation. Le conteneur de test existant est conservé. Une création échouée ou incertaine n’est pas relancée automatiquement.",
+        "data": {
+          "expand": "Créer un conteneur étendu (localisation incluse)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Connexion à BMW impossible. Vérifiez les paramètres et réessayez.",
+      "authorize_failed": "L’autorisation BMW a échoué ou le jeton a été refusé.",
+      "authorization_rejected": "BMW a refusé l’autorisation. Vérifiez l’identifiant client et l’abonnement à l’API CarData.",
+      "authorization_pending": "Autorisez l’appareil et attendez l’intervalle demandé avant de valider à nouveau.",
+      "forbidden": "BMW refuse l’accès au point d’accès moto (403). Vérifiez ConnectedRide, l’abonnement API CarData, le compte et la région. Une connexion réussie ne garantit pas l’accès.",
+      "no_bikes": "BMW ne renvoie aucune moto. Vérifiez le compte et l’association du véhicule."
+    },
+    "abort": {
+      "already_configured": "Cet identifiant client est déjà configuré.",
+      "authorization_expired": "Autorisation expirée ou refusée. Relancez l’autorisation.",
+      "account_mismatch": "Le compte BMW ne correspond pas à l’entrée existante.",
+      "cardata_probe_complete": "Diagnostic terminé. Intégration inchangée. Association HTTP : {mapping_http} ; véhicules : {mapped} ; PRIMARY : {primary} ; données de base HTTP : {basic_http} ; marque : {basic_brand} ; forme : {basic_shape} ; champs connus : {basic_known_fields} ; motos : {motorcycles} ; conteneurs HTTP : {containers_http} ; télémétrie HTTP : {telematics_http} ; champs : {telematics_fields} ; requêtes : {requests} ; création HTTP : {create_http} ; créé : {container_created} ; kilométrage : {odometer_present} ; résultat : {result}.",
+      "cardata_expansion_failed": "Conteneur non confirmé. Vérifiez le portail BMW CarData avant de réessayer.",
+      "cardata_read_failed": "Échec de lecture CarData. Les paramètres existants n’ont pas été modifiés."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "fuel_level": {
+        "name": "Niveau de carburant"
+      },
+      "remaining_range": {
+        "name": "Autonomie restante"
+      },
+      "total_mileage": {
+        "name": "Kilométrage"
+      },
+      "trip1": {
+        "name": "Trajet 1"
+      },
+      "tire_pressure_front": {
+        "name": "Pression du pneu avant"
+      },
+      "tire_pressure_rear": {
+        "name": "Pression du pneu arrière"
+      },
+      "next_service_due_date": {
+        "name": "Date du prochain entretien"
+      },
+      "next_service_remaining_distance": {
+        "name": "Distance avant entretien"
+      },
+      "last_connected_time": {
+        "name": "Dernière connexion"
+      },
+      "last_activated_time": {
+        "name": "Dernière activation"
+      },
+      "fuel_liters": {
+        "name": "Volume de carburant"
+      },
+      "battery_voltage": {
+        "name": "Tension de la batterie"
+      },
+      "coolant_temperature": {
+        "name": "Température du liquide de refroidissement"
+      },
+      "energy_level": {
+        "name": "Niveau de batterie"
+      },
+      "remaining_range_electric": {
+        "name": "Autonomie électrique"
+      },
+      "data_timestamp": {
+        "name": "Horodatage des données du véhicule"
+      },
+      "tire_pressure_front_left": {
+        "name": "Pression du pneu avant gauche"
+      },
+      "tire_pressure_front_right": {
+        "name": "Pression du pneu avant droit"
+      },
+      "tire_pressure_rear_left": {
+        "name": "Pression du pneu arrière gauche"
+      },
+      "tire_pressure_rear_right": {
+        "name": "Pression du pneu arrière droit"
+      }
+    },
+    "binary_sensor": {
+      "low_fuel": {
+        "name": "Niveau de carburant bas"
+      },
+      "front_tire_pressure_low": {
+        "name": "Pression du pneu avant basse"
+      },
+      "rear_tire_pressure_low": {
+        "name": "Pression du pneu arrière basse"
+      },
+      "service_due_soon": {
+        "name": "Entretien bientôt nécessaire"
+      }
+    },
+    "device_tracker": {
+      "tracker": {
+        "name": "Dernière localisation"
+      }
+    }
+  }
+}

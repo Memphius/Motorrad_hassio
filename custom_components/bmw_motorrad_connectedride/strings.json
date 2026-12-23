@@ -3,23 +3,23 @@
     "step": {
       "user": {
         "title": "BMW Motorrad ConnectedRide",
-        "description": "Voer de BMW CarData client-ID en Motorrad endpoint-instellingen in.",
+        "description": "Enter your BMW CarData client ID and connection settings. The official BMW authorization host uses CarData.",
         "data": {
           "client_id": "Client ID",
-          "country": "Landcode (bijvoorbeeld nl-NL)",
-          "api_host": "Motorrad API-host",
-          "auth_host": "BMW CarData auth-host",
+          "country": "Country code (e.g. nl-NL)",
+          "api_host": "Motorrad API host",
+          "auth_host": "BMW CarData auth host",
           "poll_interval": "Poll interval (seconds, CarData minimum 3600)",
-          "verify_ssl": "SSL verifiëren"
+          "verify_ssl": "Verify TLS certificate (required)"
         }
       },
       "authorize": {
-        "title": "Apparaat autoriseren",
-        "description": "Open {verification_uri_complete} (of {verification_uri}), voer zo nodig de code {user_code} in, keur het apparaat goed en klik daarna opnieuw op verzenden."
+        "title": "Authorize device",
+        "description": "Open {verification_uri_complete} (or {verification_uri}), enter the code {user_code} if needed, approve the device and submit again."
       },
       "reauth_confirm": {
-        "title": "BMW Motorrad opnieuw verbinden",
-        "description": "Autoriseer hetzelfde BMW-account opnieuw. Bestaande entiteiten en instellingen blijven behouden."
+        "title": "Reconnect BMW Motorrad",
+        "description": "Authorize the same BMW account again. Existing entities and settings are retained."
       },
       "cardata_probe": {
         "title": "CarData diagnostic",
@@ -31,25 +31,25 @@
       },
       "cardata_extended": {
         "title": "CarData motorcycle entities",
-        "description": "BMW identifies one primary motorcycle. Choose whether to create one expanded container with available motorcycle telemetry, including location. The previous test container remains untouched. Creation is never automatically retried.",
+        "description": "BMW identifies one primary motorcycle. Choose whether to create one expanded container for motorcycle telemetry, including location. The existing test container stays intact. A failed or uncertain creation is not automatically retried.",
         "data": {
           "expand": "Create expanded container (including location)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Kon geen device code opvragen bij BMW.",
-      "authorize_failed": "Apparaatautorisatie is niet voltooid of het Motorrad-endpoint accepteerde het token niet.",
-      "authorization_rejected": "BMW weigert autorisatie. Controleer de client-ID en het CarData API-abonnement.",
-      "authorization_pending": "Autoriseer het apparaat en wacht het gevraagde interval voordat je opnieuw bevestigt.",
-      "forbidden": "BMW weigert toegang tot het motorendpoint (403). Controleer ConnectedRide, het CarData API-abonnement, account en regio. Een geslaagde login garandeert geen toegang tot dit endpoint.",
-      "no_bikes": "BMW retourneert geen motoren. Controleer het account en de voertuigkoppeling."
+      "cannot_connect": "Could not connect to BMW. Check the settings and try again.",
+      "authorize_failed": "BMW authorization failed or the token was rejected.",
+      "authorization_rejected": "BMW rejected authorization. Check the client ID and CarData API subscription.",
+      "authorization_pending": "Authorize the device and wait the requested interval before submitting again.",
+      "forbidden": "BMW denied access to the motorcycle endpoint (403). Verify the ConnectedRide contract, CarData API subscription, account and region. Access to this endpoint is not guaranteed by a successful login.",
+      "no_bikes": "No motorcycles returned by BMW. Check the account and vehicle mapping."
     },
     "abort": {
-      "already_configured": "Deze client-ID is al geconfigureerd.",
-      "authorization_expired": "Autorisatie is verlopen of geweigerd. Start de autorisatie opnieuw.",
-      "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie.",
-      "cardata_probe_complete": "Diagnostic finished, integration unchanged.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; brand: {basic_brand}; shape: {basic_shape}; known fields: {basic_known_fields}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; create HTTP: {create_http}; created: {container_created}; odometer: {odometer_present}; result: {result}.",
+      "already_configured": "This client ID is already configured.",
+      "authorization_expired": "Authorization expired or was denied. Start authorization again.",
+      "account_mismatch": "The BMW account does not match the existing entry.",
+      "cardata_probe_complete": "Diagnostic finished. Integration unchanged. Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; brand: {basic_brand}; shape: {basic_shape}; known fields: {basic_known_fields}; motorcycles: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; create HTTP: {create_http}; created: {container_created}; odometer: {odometer_present}; result: {result}.",
       "cardata_expansion_failed": "Container not confirmed. Check the BMW CarData portal before retrying.",
       "cardata_read_failed": "CarData read failed. Existing settings have not changed."
     }
@@ -57,34 +57,34 @@
   "entity": {
     "sensor": {
       "fuel_level": {
-        "name": "Brandstofniveau"
+        "name": "Fuel level"
       },
       "remaining_range": {
-        "name": "Resterende actieradius"
+        "name": "Remaining range"
       },
       "total_mileage": {
-        "name": "Kilometerstand"
+        "name": "Odometer"
       },
       "trip1": {
         "name": "Trip 1"
       },
       "tire_pressure_front": {
-        "name": "Bandenspanning voor"
+        "name": "Front tire pressure"
       },
       "tire_pressure_rear": {
-        "name": "Bandenspanning achter"
+        "name": "Rear tire pressure"
       },
       "next_service_due_date": {
-        "name": "Volgende service datum"
+        "name": "Next service due date"
       },
       "next_service_remaining_distance": {
-        "name": "Afstand tot service"
+        "name": "Distance to service"
       },
       "last_connected_time": {
-        "name": "Laatst verbonden"
+        "name": "Last connected"
       },
       "last_activated_time": {
-        "name": "Laatst actief"
+        "name": "Last activated"
       },
       "fuel_liters": {
         "name": "Fuel volume"
@@ -102,7 +102,7 @@
         "name": "Electric range"
       },
       "data_timestamp": {
-        "name": "Data timestamp"
+        "name": "Vehicle data timestamp"
       },
       "tire_pressure_front_left": {
         "name": "Tire pressure front left"
@@ -119,21 +119,21 @@
     },
     "binary_sensor": {
       "low_fuel": {
-        "name": "Lage brandstof"
+        "name": "Low fuel"
       },
       "front_tire_pressure_low": {
-        "name": "Bandenspanning voor laag"
+        "name": "Front tire pressure low"
       },
       "rear_tire_pressure_low": {
-        "name": "Bandenspanning achter laag"
+        "name": "Rear tire pressure low"
       },
       "service_due_soon": {
-        "name": "Service binnenkort nodig"
+        "name": "Service due soon"
       }
     },
     "device_tracker": {
       "tracker": {
-        "name": "Laatste locatie"
+        "name": "Last location"
       }
     }
   }

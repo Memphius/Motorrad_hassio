@@ -655,3 +655,69 @@ class CardataRuntimeTests(IsolatedAsyncioTestCase):
         self.assertTrue(f.target_entry.data["keep"])
         self.assertEqual(f.target_entry.data["token"]["refresh_token"],"new-refresh")
         self.assertFalse(any("bmc-user-bikes" in x[1] for x in f.hass.session.calls))
+
+
+class LocalizationAndDiagnosticsTests(TestCase):
+    def test_all_languages_complete_and_placeholders_match(self):
+        import string
+        root=Path("custom_components/bmw_motorrad_connectedride")
+        def flatten(value, prefix=""):
+            if isinstance(value,dict):
+                return {k:v for key,item in value.items() for k,v in flatten(item,prefix+"."+key).items()}
+            return {prefix:value}
+        source=json.loads((root/"strings.json").read_text())
+        self.assertEqual(source,json.loads((root/"translations/en.json").read_text()))
+        english=flatten(source)
+        for lang in ("nl","de","fr","es","en"):
+            translated=flatten(json.loads((root/"translations"/f"{lang}.json").read_text()))
+            self.assertEqual(english.keys(),translated.keys(),lang)
+            for key, text in english.items():
+                fields=lambda t: {field for _,field,_,_ in string.Formatter().parse(t) if field}
+                self.assertEqual(fields(text),fields(translated[key]),(lang,key))
+                self.assertTrue(translated[key].strip(),(lang,key))
+
+    def test_entity_translation_keys_wired(self):
+        import ast
+        root=Path("custom_components/bmw_motorrad_connectedride")
+        strings=json.loads((root/"strings.json").read_text())
+        for domain in ("sensor","binary_sensor"):
+            tree=ast.parse((root/f"{domain}.py").read_text())
+            keys=set()
+            for call in (n for n in ast.walk(tree) if isinstance(n,ast.Call)):
+                kw={k.arg:k.value for k in call.keywords}
+                if "key" in kw and "value_fn" in kw:
+                    key=ast.literal_eval(kw["key"])
+                    self.assertEqual(key,ast.literal_eval(kw["translation_key"]))
+                    self.assertNotIn("name",kw)
+                    keys.add(key)
+            self.assertEqual(keys,set(strings["entity"][domain]))
+        self.assertIn('_attr_translation_key = "tracker"',(root/"device_tracker.py").read_text())
+
+    def test_safe_report_unknown_and_missing_units_no_leaks(self):
+        c=api.cardata
+        p=c.Profile("WB10A123456789012","Test",None,"private-container")
+        data={
+            c.DISTANCE:{"value":"12000","unit":"km","timestamp":"2026-10-25T10:00:00Z"},
+            c.FUEL:{"value":"secret-value","unit":"secret-unit","timestamp":"2026-12-01T10:00:00Z"},
+            c.LAT:{"value":None,"unit":"degrees"},
+            c.VOLTAGE:"unexpected",
+            "secret-key":{"value":"secret-value"},
+        }
+        bike=c.parse(p,data)
+        report=c.descriptor_report(data,bike)
+        self.assertEqual(report["returned"],4)
+        self.assertEqual(report["unknown_count"],1)
+        self.assertEqual(report["total_mileage_km"],"valid:km")
+        self.assertEqual(report["fuel_level"],"unmapped:other")
+        self.assertEqual(report["latitude"],"empty:degrees")
+        self.assertEqual(report["battery_voltage"],"invalid_shape")
+        self.assertEqual(report["longitude"],"absent")
+        self.assertEqual(bike.data_timestamp.isoformat(),"2026-10-25T10:00:00+00:00")
+        for private in ("secret-key","secret-value","secret-unit","12000",p.vin,p.container_id):
+            self.assertNotIn(private,repr(report))
+        self.assertNotIn(p.vin,repr(bike))
+
+    def test_deprecated_ha_calls_removed(self):
+        root=Path("custom_components/bmw_motorrad_connectedride")
+        self.assertNotIn("registry.async_get_device(",(root/"__init__.py").read_text())
+        self.assertIn("from homeassistant.components.device_tracker import TrackerEntity",(root/"device_tracker.py").read_text())

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from homeassistant.components.device_tracker.config_entry import TrackerEntity
+from homeassistant.components.device_tracker import TrackerEntity
 from homeassistant.components.device_tracker.const import SourceType
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -10,7 +10,7 @@ from .entity import BMWMotorradEntity
 
 
 class BMWMotorradTracker(BMWMotorradEntity, TrackerEntity):
-    _attr_name = "Location"
+    _attr_translation_key = "tracker"
     _attr_icon = "mdi:map-marker"
 
     def __init__(self, coordinator, bike_id: str) -> None:

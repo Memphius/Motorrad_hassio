@@ -19,26 +19,22 @@ class BMWMotorradBinarySensorDescription(BinarySensorEntityDescription):
 
 BINARY_SENSORS: tuple[BMWMotorradBinarySensorDescription, ...] = (
     BMWMotorradBinarySensorDescription(
-        key="low_fuel",
-        name="Low fuel",
+        key="low_fuel", translation_key="low_fuel",
         icon="mdi:fuel-alert",
         value_fn=lambda bike: None if bike.fuel_level is None else bike.fuel_level <= 20,
     ),
     BMWMotorradBinarySensorDescription(
-        key="front_tire_pressure_low",
-        name="Front tire pressure low",
+        key="front_tire_pressure_low", translation_key="front_tire_pressure_low",
         icon="mdi:car-tire-alert",
         value_fn=lambda bike: None if bike.tire_pressure_front_bar is None else bike.tire_pressure_front_bar < 2.0,
     ),
     BMWMotorradBinarySensorDescription(
-        key="rear_tire_pressure_low",
-        name="Rear tire pressure low",
+        key="rear_tire_pressure_low", translation_key="rear_tire_pressure_low",
         icon="mdi:car-tire-alert",
         value_fn=lambda bike: None if bike.tire_pressure_rear_bar is None else bike.tire_pressure_rear_bar < 2.3,
     ),
     BMWMotorradBinarySensorDescription(
-        key="service_due_soon",
-        name="Service due soon",
+        key="service_due_soon", translation_key="service_due_soon",
         icon="mdi:wrench",
         value_fn=lambda bike: None if bike.next_service_remaining_distance_km is None else bike.next_service_remaining_distance_km < 1000,
     ),

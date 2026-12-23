@@ -28,7 +28,44 @@ FRONT_LEFT = "vehicle.chassis.axle.row1.wheel.left.tire.pressure"
 FRONT_RIGHT = "vehicle.chassis.axle.row1.wheel.right.tire.pressure"
 REAR_LEFT = "vehicle.chassis.axle.row2.wheel.left.tire.pressure"
 REAR_RIGHT = "vehicle.chassis.axle.row2.wheel.right.tire.pressure"
-DESCRIPTORS = (DISTANCE, FUEL, FUEL_L, RANGE, SERVICE, LAT, LON, VOLTAGE, COOLANT, ELECTRIC_LEVEL, ELECTRIC_RANGE, FRONT_LEFT, FRONT_RIGHT, REAR_LEFT, REAR_RIGHT)
+FIELD_MAP = {
+    DISTANCE: "total_mileage_km", FUEL: "fuel_level", FUEL_L: "fuel_liters",
+    RANGE: "remaining_range_km", SERVICE: "next_service_remaining_distance_km",
+    LAT: "latitude", LON: "longitude", VOLTAGE: "battery_voltage",
+    COOLANT: "coolant_temperature", ELECTRIC_LEVEL: "energy_level",
+    ELECTRIC_RANGE: "remaining_range_electric_km", FRONT_LEFT: "tire_pressure_front_left_bar",
+    FRONT_RIGHT: "tire_pressure_front_right_bar", REAR_LEFT: "tire_pressure_rear_left_bar",
+    REAR_RIGHT: "tire_pressure_rear_right_bar",
+}
+DESCRIPTORS = tuple(FIELD_MAP)
+_SAFE_UNITS = frozenset({"km", "m", "mi", "%", "percent", "degrees", "degree", "°", "deg",
+                        "l", "liter", "litre", "v", "mv", "celsius", "°c", "c", "bar", "kpa", "psi"})
+
+
+def descriptor_report(data: dict, bike: BikeData) -> dict[str, str | int]:
+    """Describe only fixed schema fields, never log raw value, unknown key or unit."""
+    report: dict[str, str | int] = {}
+    report["returned"] = sum(key in data for key in DESCRIPTORS)
+    report["unknown_count"] = sum(key not in FIELD_MAP for key in data)
+    for key, name in FIELD_MAP.items():
+        if key not in data:
+            report[name] = "absent"
+            continue
+        item = data[key]
+        if not isinstance(item, dict):
+            report[name] = "invalid_shape"
+            continue
+        raw_unit = item.get("unit")
+        unit = raw_unit.strip().lower() if isinstance(raw_unit, str) else ""
+        unit = unit if unit in _SAFE_UNITS else "missing" if not unit else "other"
+        if item.get("value") is None or item.get("value") == "":
+            status = "empty"
+        elif getattr(bike, name) is not None:
+            status = "valid"
+        else:
+            status = "unmapped"
+        report[name] = f"{status}:{unit}"
+    return report
 
 
 @dataclass(slots=True)
@@ -77,8 +114,7 @@ def parse(profile: Profile, data: dict) -> BikeData:
     lat, lon = number(data, LAT, degrees, -90, 90), number(data, LON, degrees, -180, 180)
     if lat is None or lon is None:
         lat = lon = None
-    times = [d for key, value in data.items() if key in DESCRIPTORS and (d := timestamp(value)) is not None]
-    return BikeData(
+    bike = BikeData(
         bike_id=profile.vin, name=profile.name, vin=profile.vin, type_key=profile.model_key, color=None,
         fuel_level=number(data, FUEL, pct, 0, 100), energy_level=number(data, ELECTRIC_LEVEL, pct, 0, 100),
         remaining_range_km=number(data, RANGE, km), remaining_range_electric_km=number(data, ELECTRIC_RANGE, km),
@@ -89,9 +125,17 @@ def parse(profile: Profile, data: dict) -> BikeData:
         fuel_liters=number(data, FUEL_L, {"l":1,"liter":1,"litre":1}),
         battery_voltage=number(data, VOLTAGE, {"v":1,"mv":.001}),
         coolant_temperature=number(data, COOLANT, {"celsius":1,"°c":1,"c":1}, -50, 250),
-        data_timestamp=max(times, default=None),
+        data_timestamp=None,
         tire_pressure_front_left_bar=number(data, FRONT_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),
         tire_pressure_front_right_bar=number(data, FRONT_RIGHT, {"bar":1,"kpa":.01,"psi":.0689476}),
         tire_pressure_rear_left_bar=number(data, REAR_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),
         tire_pressure_rear_right_bar=number(data, REAR_RIGHT, {"bar":1,"kpa":.01,"psi":.0689476}),
     )
+
+    # Timestamp corresponds to a usable measurement, not an empty or rejected field.
+    bike.data_timestamp = max(
+        (d for key, name in FIELD_MAP.items()
+         if getattr(bike, name) is not None and (d := timestamp(data.get(key))) is not None),
+        default=None,
+    )
+    return bike

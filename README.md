@@ -1,154 +1,65 @@
 # BMW Motorrad ConnectedRide for Home Assistant
 
-Custom Home Assistant integratie voor BMW Motorrad ConnectedRide.
 
-## Wat doet deze integratie
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. Version 0.1.9.1 is a test build, not the stable 0.2.0 release.
 
-Deze integratie haalt motorfietsgegevens op uit de BMW Motorrad cloud en maakt daarvan Home Assistant-entiteiten aan, zoals:
+## Requirements
 
-- brandstofniveau
-- resterende actieradius
-- kilometerstand
-- trip 1
-- bandenspanning voor en achter
-- volgende service datum
-- afstand tot service
-- laatste bekende locatie
-- laatste verbindings- en activatiemoment
+- Home Assistant (tested live on the owner's installation; full minimum-version validation is pending).
+- HACS or manual installation.
+- BMW ID, compatible ConnectedRide motorcycle, CarData API subscription and a CarData client ID.
+- During the test series, exactly one primary mapped motorcycle on the BMW account.
+- Home Assistant 2026.3+ for locally supplied brand images.
 
-De integratie is read-only. Er worden geen opdrachten naar BMW of de motor gestuurd.
+## Installation
 
-## Hoe werkt de authenticatie
+1. Open HACS and add this repository as a custom integration.
+2. Install BMW Motorrad ConnectedRide and restart Home Assistant.
+3. In **Settings > Devices & services**, add or reauthenticate BMW Motorrad ConnectedRide.
+4. Enter your own CarData client ID. Keep TLS certificate verification enabled and the official BMW authorization host.
+5. Follow the device authorization link, enter the displayed code if requested, approve the device and submit again.
+6. If needed, explicitly approve the creation of one expanded CarData container. This includes location data. An existing integration-owned container is reused; no other container is edited or deleted. If expansion is not confirmed, an existing odometer test container can be reused.
 
-De integratie gebruikt de BMW CarData device-code flow:
+For manual installation, copy `custom_components/bmw_motorrad_connectedride` into Home Assistant's `custom_components` directory and restart.
 
-1. je vult in Home Assistant je BMW CarData client-ID in
-2. Home Assistant vraagt een device code op bij BMW
-3. je opent de BMW verificatielink
-4. je keurt het apparaat goed met de getoonde code
-5. Home Assistant wisselt daarna de device code om voor een token
-6. met dat token worden de Motorrad-gegevens opgehaald
+## Entities and availability
 
-## Vereisten
+The API supplies only data BMW makes available for the particular motorcycle. The integration does not send commands to your motorcycle.
 
-- Home Assistant
-- HACS of handmatige installatie
-- een BMW CarData client-ID uit het BMW CarData portaal
-> Zie hier https://www.bmw-motorrad.nl/nl/my-bmw-motorrad-vm4/my-garage.html#/my-bike/ 
-- een BMW Motorrad account met ConnectedRide / clouddata
+| Entity or category | Status |
+| --- | --- |
+| Odometer | Confirmed live |
+| Remaining range | Confirmed live |
+| Vehicle data timestamp | Confirmed live |
+| Fuel level and volume | Requested; motorcycle availability pending |
+| Service distance and warnings | Requested; motorcycle availability pending |
+| GPS location | Requested with explicit consent; availability pending |
+| Battery voltage, energy level, electric range, coolant temperature | Requested; model-dependent |
+| Tire pressures | Position-specific candidate descriptors; never assume car wheel positions are motorcycle front/rear |
+| Legacy trip, connection, activation and service-date sensors | Retained for compatibility; unavailable until an equivalent validated field exists |
 
-## Installatie via HACS
+Existing entity IDs are retained where their unique IDs and vehicle identity match. Unsupported values remain unavailable. A recent successful API request does not mean the underlying vehicle data is recent. Use the vehicle data timestamp to check freshness.
 
-1. voeg deze repository toe als custom repository in HACS
-2. kies type: Integration
-3. installeer de integratie
-4. herstart Home Assistant
+## Polling and privacy
 
-## Handmatige installatie
+CarData polls at most once per hour in normal operation (24 requests per day); initial setup, restarts, reauthentication and other API clients also use BMW's account-wide quota. Token renewal is persisted by Home Assistant. Tokens, VINs and GPS coordinates are never printed in integration diagnostic logs. Credentials and the vehicle profile are necessarily stored privately in Home Assistant configuration entries; do not share raw configuration backups.
 
-Kopieer deze map naar:
+The diagnostic log reports only allowlisted field labels, availability categories and known measurement units. It contains no measurement values, arbitrary response keys or identifiers. CarData container creation requires explicit confirmation, is not automatically retried and does not issue a vehicle command.
 
-/config/custom_components/bmw_motorrad_connectedride
+Localizations: English (default), Dutch, German, French and Spanish. Existing user-customized entity names and IDs are not forcibly renamed.
 
-Herstart daarna Home Assistant.
+## Development and test releases
 
-## Configuratie
+Run `python -m unittest discover -s tests -v` with aiohttp installed. Tests use synthetic vehicles, HTTP response doubles and narrow Home Assistant interface doubles; they do not prove compatibility with every HA Core version or BMW model.
 
-Voeg de integratie toe via:
+| Version | Changes |
+| --- | --- |
+| 0.1.5–0.1.7 | Token refresh, safer diagnostics, official CarData mapping and brand recognition |
+| 0.1.8 | Explicit one-descriptor test container; odometer confirmed |
+| 0.1.9 | Persistent CarData profile, optional expanded container, entity compatibility, initial motorcycle branding |
+| 0.1.9.1 | Field-level redacted diagnostics, five languages, corrected steering artwork, removal of deprecated HA calls |
+| 0.2.0 | Planned stable release after live mapping, restart/refresh, compatibility, security and installation tests |
 
-Instellingen → Apparaten en diensten → Integratie toevoegen
+Source: [BMW CarData API documentation](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation) and [BMW Motorrad CarData](https://www.bmw-motorrad.nl/nl/service/bmw-motorrad-cardata.html). The descriptor selection is a test set; a complete Motorrad-specific catalogue is not yet validated. The artwork is an original generic motorcycle illustration.
 
-Vul daarna in:
-
-- **Client ID**: je BMW CarData client-ID
-- **Landcode**: bijvoorbeeld `nl-NL`
-- **Motorrad API-host**: standaard `https://cpp.bmw-motorrad.com`
-- **BMW CarData auth-host**: standaard `https://customer.bmwgroup.com`
-- **Poll-interval**: bijvoorbeeld `300`
-- **SSL verifiëren**: aan laten staan
-
-## Wat er technisch gebeurt
-
-De integratie vraagt data op uit de BMW Motorrad API en zet deze om naar Home Assistant entities. Sommige waarden uit BMW worden omgerekend naar bruikbare eenheden, bijvoorbeeld:
-
-- afstanden naar km
-- kilometerstanden naar km
-- bandenspanning naar bar
-- timestamps naar datum/tijd
-
-## Bekende punten
-
-- de integratie is afhankelijk van BMW cloudservices
-- als BMW endpoints of authenticatie wijzigt, kan de integratie tijdelijk stoppen met werken
-- de integratie is op dit moment alleen read-only
-- sommige BMW velden kunnen per model of regio verschillen
-
-## Problemen oplossen
-
-### Geen data / onbekende waarden
-- controleer of de integratie correct is geautoriseerd
-- controleer of de motor in de BMW app zichtbaar is
-- herlaad of herstart Home Assistant
-
-### Token- of autorisatiefout
-- gebruik de herauthenticatiemelding in Instellingen → Apparaten & diensten
-- doorloop de device-code flow met hetzelfde BMW-account
-- bestaande entiteiten en instellingen blijven behouden
-
-### Logs bekijken
-Ga naar:
-
-Instellingen → Systeem → Logboeken
-
-Zoek op:
-
-`bmw_motorrad_connectedride`
-
-## Entiteiten opnieuw opbouwen
-
-Als je oude of fout benoemde entiteiten wilt opruimen:
-
-1. verwijder de integratie
-2. herstart Home Assistant
-3. voeg de integratie opnieuw toe
-
-Dat is de schoonste manier om entitynamen en devices opnieuw op te bouwen.
-
-## Disclaimer
-
-Dit project is niet officieel gelieerd aan BMW of BMW Motorrad.
-Gebruik op eigen risico.
-
-## 0.1.5 – authenticatie, privacy en weergave
-
-- Vernieuwde toegangstokens én refresh-tokens worden direct in de bestaande config entry opgeslagen, ook als de daaropvolgende motoruitlezing mislukt. Daarmee blijft tokenrotatie behouden na herstart.
-- Device-code en token-refresh gebruiken de gedocumenteerde CarData-formulierparameters; alleen API-leesrechten worden aangevraagd (geen streaming voor Motorrad).
-- Home Assistant herauthenticatie ondersteunt behoud van de entry en bestaande entity-ID's. HTTP 401 krijgt maximaal één refresh en retry. HTTP 403 wordt apart behandeld als toegangsweigering, niet als reden om eindeloos tokens te vernieuwen.
-- Controleer bij 403 de juiste BMW ID, de primaire voertuigkoppeling, actief ConnectedRide en CarData API-subscriptie **vóór** apparaatregistratie. De bestaande Motorrad-portalroute blijft behouden: BMW documenteert CarData-authenticatie, maar toegang tot deze specifieke portalroute is nog niet live bevestigd. De officiële CarData REST API vereist afzonderlijke veldmapping en validatie voor motorfietsen.
-- Logs bevatten geen tokenwaarden, client-ID, device codes of ruwe API-responses meer. Deel ook geen eerdere logs zonder redactie. Overweeg herautorisatie als eerdere logs tokens bevatten.
-- De standaardweergave is één decimaal voor bandenspanning en nul voor afstanden, zonder meetwaarden te wijzigen. Eigen HA-weergave-instellingen blijven leidend.
-- Installatie vereist een herstart van HA Core om gewijzigde Python-code te laden.
-- Officiële BMW-documentatie: https://bmw-cardata.bmwgroup.com/customer/public/api-documentation
-
-### Privacy en beveiliging
-- Het ongebruikte ID-token wordt niet meer opgeslagen bij nieuwe autorisatie of tokenvernieuwing. TLS-verificatie verplicht; alleen HTTPS-hosts zonder credentials in de URL. Gebruik de standaard BMW-hosts.
-- Ruwe API-responses worden niet meer als entity-attributen opgeslagen. Het VIN blijft lokaal in apparaatregistratie en de locatie blijft beschikbaar via de tracker. Eerder opgeslagen recorderdata wordt niet automatisch verwijderd.
-- Ontbrekende brandstof-, bandenspannings- en servicegegevens worden onbekend in plaats van onterecht een waarschuwing of geruststelling; exact 0 km tot service telt als service binnenkort.
-- Bewaar configuratie en back-ups privé. Zet nooit OAuth-tokens, device codes of HA-configuratie in Git.
-
-## 0.1.6 – diagnostische kandidaat
-Bij HTTP 403 tijdens aanmelding biedt HA een expliciete eenmalige, alleen-lezen test van de officiële CarData API. Maximaal zes REST-aanroepen, geen automatische polling, geen containercreatie, geen wijzigingen aan bestaande entries. De test toont alleen HTTP-statussen en aantallen; geen VIN, tokens, locatie of meetwaarden. Er wordt alleen telemetrie geprobeerd voor een als BMW Motorrad herkend primair voertuig, met een bestaande actieve container. Een lege containerlijst is geen bewijs dat telemetrie onmogelijk is. De test is nog geen vervangende data-integratie. CarData heeft een limiet van 50 requests per dag.
-
-## 0.1.7 – diagnostische weergave
-De eenmalige, alleen-lezen CarData-proef meldt een geredigeerde samenvatting ook in Core-logs op WARNING-niveau, zodat een ontbrekende frontendvertaling het resultaat niet verbergt. Bij basisgegevens worden alleen bekende schema-veldnamen en vaste merkclassificaties getoond, geen modelwaarden, VIN, ruwe antwoorden, locatie, tokens of client-ID. Herkent expliciet BMW Motorrad ook bij andere hoofdletters en bekende respons-wrappers. Geen periodieke CarData-polling of wijzigingen aan containers.
-
-## 0.1.8 – optionele CarData-testcontainer
-Na de alleen-lezen diagnose van één primair Motorradtoestel kan de gebruiker afzonderlijk toestemming geven voor één container, uitsluitend voor de descriptor `vehicle.vehicle.travelledDistance`. De lijst wordt opnieuw gecontroleerd; bij een bestaande actieve container volgt geen POST. Bij onduidelijke lijstgegevens of meerdere voertuigen wordt niet geschreven. Bij een onzekere POST-uitkomst wordt nooit automatisch opnieuw geschreven. De container blijft in het BMW-account staan; er worden geen motorcommando's, VINs, tokens of meetwaarden gelogd. De test creëert nog geen HA-entiteiten.
-
-## 0.1.9 – CarData functionele test (voorlopig, geen 0.2.0 release)
-- Op de officiële BMW-authhost kiest nieuwe aanmelding of herautorisatie voor de CarData REST API. De optionele uitgebreide container bevat een beperkte, gedocumenteerde selectie kandidaatvelden, inclusief locatie. De eerdere testcontainer blijft behouden; zonder geldige uitgebreide container kan die testcontainer nog worden gebruikt. Er wordt nooit een container gewijzigd of verwijderd.
-- De eerste test ondersteunt exact één primair gemapt voertuig, geverifieerd als BMW Motorrad. De opgeslagen profielinformatie wordt gebruikt voor één telemetrieverzoek per uur; BMW hanteert accountbrede quota, extra clients en herstarts verbruiken ook aanvragen.
-- Een onbekende meetwaarde of eenheid levert geen verzonnen waarde op. Odometer is live bevestigd in 0.1.8; andere descriptoren moeten nog gevalideerd worden op de motorfiets. Er worden geen autobandposities geïnterpreteerd als motorbanden. Niet-ondersteunde bestaande entiteiten blijven unavailable, zodat automatismen niet van betekenis veranderen.
-- Bij een bestaand apparaat met dezelfde VIN worden apparaatidentificatoren gekoppeld. De bestaande v2 entiteitssleutels blijven behouden als modelnaam overeenkomt.
-- Gebruik HA 2026.3+ voor het eigen lokale motoricoon. Het icoon is een origineel generiek motorontwerp zonder BMW-beeldmerk.
-- Voor 0.2.0: test veldmapping, eenheden, oudere entiteiten/automatiseringen, tokenrotatie, herstart, API-limiet, verschillende motormodellen en veilige installatie/verwijdering. De integratie is onafhankelijk en niet gelieerd aan BMW.
+Report issues via [GitHub Issues](https://github.com/Memphius/Motorrad_hassio/issues). Include the integration version and redacted diagnostic summary, not tokens, VINs or location.

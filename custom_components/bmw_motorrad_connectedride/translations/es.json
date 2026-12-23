@@ -1,0 +1,140 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BMW Motorrad ConnectedRide",
+        "description": "Introduce el identificador de cliente BMW CarData y la configuración de conexión. El servidor de autorización oficial de BMW utiliza CarData.",
+        "data": {
+          "client_id": "Identificador de cliente",
+          "country": "Código de país (p. ej. es-ES)",
+          "api_host": "Servidor API de Motorrad",
+          "auth_host": "Servidor de autorización de BMW CarData",
+          "poll_interval": "Intervalo de actualización (segundos, mínimo CarData 3600)",
+          "verify_ssl": "Verificar certificado TLS (obligatorio)"
+        }
+      },
+      "authorize": {
+        "title": "Autorizar dispositivo",
+        "description": "Abre {verification_uri_complete} (o {verification_uri}), introduce el código {user_code} si es necesario, aprueba el dispositivo y vuelve a enviar el formulario."
+      },
+      "reauth_confirm": {
+        "title": "Volver a conectar BMW Motorrad",
+        "description": "Autoriza de nuevo la misma cuenta BMW. Se conservan las entidades y los ajustes existentes."
+      },
+      "cardata_probe": {
+        "title": "Diagnóstico de CarData",
+        "description": "El antiguo punto de acceso de motocicletas devolvió 403. Envía el formulario para realizar un diagnóstico puntual de solo lectura (máximo 6 solicitudes). No se crea ni modifica nada; no se muestran VIN ni tokens."
+      },
+      "cardata_create_container": {
+        "title": "Crear un contenedor de prueba",
+        "description": "BMW identifica una motocicleta principal. Envía el formulario para crear como máximo un contenedor de prueba de CarData para el kilometraje e intentar una lectura. Se modifica tu cuenta BMW, no la motocicleta. Una creación incierta no se repite automáticamente. Cierra para cancelar."
+      },
+      "cardata_extended": {
+        "title": "Entidades de motocicleta CarData",
+        "description": "BMW identifica una motocicleta principal. Elige si deseas crear un contenedor ampliado para los datos de la motocicleta, incluida la ubicación. Se conserva el contenedor de prueba existente. Una creación fallida o incierta no se repite automáticamente.",
+        "data": {
+          "expand": "Crear contenedor ampliado (incluida la ubicación)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se pudo conectar con BMW. Comprueba los ajustes y vuelve a intentarlo.",
+      "authorize_failed": "La autorización de BMW falló o se rechazó el token.",
+      "authorization_rejected": "BMW rechazó la autorización. Comprueba el identificador de cliente y la suscripción a la API de CarData.",
+      "authorization_pending": "Autoriza el dispositivo y espera el intervalo indicado antes de confirmar de nuevo.",
+      "forbidden": "BMW deniega el acceso al punto de acceso de motocicletas (403). Comprueba ConnectedRide, la suscripción a la API de CarData, la cuenta y la región. Iniciar sesión correctamente no garantiza el acceso.",
+      "no_bikes": "BMW no devuelve motocicletas. Comprueba la cuenta y la vinculación del vehículo."
+    },
+    "abort": {
+      "already_configured": "Este identificador de cliente ya está configurado.",
+      "authorization_expired": "La autorización caducó o fue denegada. Vuelve a iniciar la autorización.",
+      "account_mismatch": "La cuenta BMW no coincide con la entrada existente.",
+      "cardata_probe_complete": "Diagnóstico finalizado. Integración sin cambios. Vinculación HTTP: {mapping_http}; vehículos: {mapped}; PRIMARY: {primary}; datos básicos HTTP: {basic_http}; marca: {basic_brand}; formato: {basic_shape}; campos conocidos: {basic_known_fields}; motocicletas: {motorcycles}; contenedores HTTP: {containers_http}; telemetría HTTP: {telematics_http}; campos: {telematics_fields}; solicitudes: {requests}; creación HTTP: {create_http}; creado: {container_created}; kilometraje: {odometer_present}; resultado: {result}.",
+      "cardata_expansion_failed": "Contenedor no confirmado. Comprueba el portal BMW CarData antes de volver a intentarlo.",
+      "cardata_read_failed": "Error al leer CarData. No se han modificado los ajustes existentes."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "fuel_level": {
+        "name": "Nivel de combustible"
+      },
+      "remaining_range": {
+        "name": "Autonomía restante"
+      },
+      "total_mileage": {
+        "name": "Kilometraje"
+      },
+      "trip1": {
+        "name": "Trayecto 1"
+      },
+      "tire_pressure_front": {
+        "name": "Presión del neumático delantero"
+      },
+      "tire_pressure_rear": {
+        "name": "Presión del neumático trasero"
+      },
+      "next_service_due_date": {
+        "name": "Fecha del próximo mantenimiento"
+      },
+      "next_service_remaining_distance": {
+        "name": "Distancia hasta el mantenimiento"
+      },
+      "last_connected_time": {
+        "name": "Última conexión"
+      },
+      "last_activated_time": {
+        "name": "Última activación"
+      },
+      "fuel_liters": {
+        "name": "Volumen de combustible"
+      },
+      "battery_voltage": {
+        "name": "Tensión de la batería"
+      },
+      "coolant_temperature": {
+        "name": "Temperatura del refrigerante"
+      },
+      "energy_level": {
+        "name": "Nivel de batería"
+      },
+      "remaining_range_electric": {
+        "name": "Autonomía eléctrica"
+      },
+      "data_timestamp": {
+        "name": "Fecha y hora de los datos del vehículo"
+      },
+      "tire_pressure_front_left": {
+        "name": "Presión del neumático delantero izquierdo"
+      },
+      "tire_pressure_front_right": {
+        "name": "Presión del neumático delantero derecho"
+      },
+      "tire_pressure_rear_left": {
+        "name": "Presión del neumático trasero izquierdo"
+      },
+      "tire_pressure_rear_right": {
+        "name": "Presión del neumático trasero derecho"
+      }
+    },
+    "binary_sensor": {
+      "low_fuel": {
+        "name": "Nivel de combustible bajo"
+      },
+      "front_tire_pressure_low": {
+        "name": "Presión baja del neumático delantero"
+      },
+      "rear_tire_pressure_low": {
+        "name": "Presión baja del neumático trasero"
+      },
+      "service_due_soon": {
+        "name": "Mantenimiento próximo"
+      }
+    },
+    "device_tracker": {
+      "tracker": {
+        "name": "Última ubicación"
+      }
+    }
+  }
+}

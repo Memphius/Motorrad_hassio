@@ -21,7 +21,7 @@ def _div_1000(value: int | float | None) -> float | None:
 
 @dataclass(slots=True)
 class BikeData:
-    bike_id: str
+    bike_id: str = field(repr=False)
     name: str | None
     vin: str | None = field(repr=False)
     type_key: str | None

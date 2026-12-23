@@ -1,0 +1,140 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BMW Motorrad ConnectedRide",
+        "description": "Gib deine BMW CarData-Client-ID und die Verbindungseinstellungen ein. Der offizielle BMW-Autorisierungshost verwendet CarData.",
+        "data": {
+          "client_id": "Client-ID",
+          "country": "Ländercode (z. B. de-DE)",
+          "api_host": "Motorrad-API-Host",
+          "auth_host": "BMW CarData-Autorisierungshost",
+          "poll_interval": "Aktualisierungsintervall (Sekunden, CarData mindestens 3600)",
+          "verify_ssl": "TLS-Zertifikat prüfen (erforderlich)"
+        }
+      },
+      "authorize": {
+        "title": "Gerät autorisieren",
+        "description": "Öffne {verification_uri_complete} (oder {verification_uri}), gib bei Bedarf den Code {user_code} ein, bestätige das Gerät und sende das Formular erneut ab."
+      },
+      "reauth_confirm": {
+        "title": "BMW Motorrad erneut verbinden",
+        "description": "Autorisiere dasselbe BMW-Konto erneut. Bestehende Entitäten und Einstellungen bleiben erhalten."
+      },
+      "cardata_probe": {
+        "title": "CarData-Diagnose",
+        "description": "Der bisherige Motorrad-Endpunkt meldete 403. Sende das Formular ab, um eine einmalige schreibgeschützte CarData-Diagnose durchzuführen (maximal 6 Anfragen). Es wird nichts erstellt oder geändert; FIN und Token werden nicht angezeigt."
+      },
+      "cardata_create_container": {
+        "title": "Einen Testcontainer erstellen",
+        "description": "BMW erkennt ein primär zugeordnetes Motorrad. Sende das Formular ab, um höchstens einen CarData-Testcontainer für den Kilometerstand zu erstellen und einen Leseversuch durchzuführen. Dein BMW-Konto wird geändert, nicht das Motorrad. Eine unklare Erstellung wird nicht automatisch wiederholt. Zum Abbrechen schließen."
+      },
+      "cardata_extended": {
+        "title": "CarData-Motorradentitäten",
+        "description": "BMW erkennt ein primär zugeordnetes Motorrad. Wähle, ob ein erweiterter Container für Motorraddaten einschließlich Standort erstellt werden soll. Der bestehende Testcontainer bleibt erhalten. Eine fehlgeschlagene oder unklare Erstellung wird nicht automatisch wiederholt.",
+        "data": {
+          "expand": "Erweiterten Container erstellen (einschließlich Standort)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung mit BMW fehlgeschlagen. Prüfe die Einstellungen und versuche es erneut.",
+      "authorize_failed": "BMW-Autorisierung fehlgeschlagen oder Token abgelehnt.",
+      "authorization_rejected": "BMW hat die Autorisierung abgelehnt. Prüfe Client-ID und CarData-API-Abonnement.",
+      "authorization_pending": "Autorisiere das Gerät und warte das angegebene Intervall ab, bevor du erneut bestätigst.",
+      "forbidden": "BMW verweigert den Zugriff auf den Motorrad-Endpunkt (403). Prüfe ConnectedRide, CarData-API-Abonnement, Konto und Region. Eine erfolgreiche Anmeldung garantiert keinen Zugriff.",
+      "no_bikes": "BMW liefert keine Motorräder. Prüfe Konto und Fahrzeugzuordnung."
+    },
+    "abort": {
+      "already_configured": "Diese Client-ID ist bereits eingerichtet.",
+      "authorization_expired": "Autorisierung abgelaufen oder abgelehnt. Starte die Autorisierung erneut.",
+      "account_mismatch": "Das BMW-Konto stimmt nicht mit dem bestehenden Eintrag überein.",
+      "cardata_probe_complete": "Diagnose abgeschlossen. Integration unverändert. Zuordnung HTTP: {mapping_http}; Fahrzeuge: {mapped}; PRIMARY: {primary}; Basisdaten HTTP: {basic_http}; Marke: {basic_brand}; Form: {basic_shape}; bekannte Felder: {basic_known_fields}; Motorräder: {motorcycles}; Container HTTP: {containers_http}; Telemetrie HTTP: {telematics_http}; Felder: {telematics_fields}; Anfragen: {requests}; Erstellung HTTP: {create_http}; erstellt: {container_created}; Kilometerstand: {odometer_present}; Ergebnis: {result}.",
+      "cardata_expansion_failed": "Container nicht bestätigt. Prüfe das BMW CarData-Portal vor einem erneuten Versuch.",
+      "cardata_read_failed": "CarData-Lesevorgang fehlgeschlagen. Bestehende Einstellungen wurden nicht geändert."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "fuel_level": {
+        "name": "Kraftstoffstand"
+      },
+      "remaining_range": {
+        "name": "Restreichweite"
+      },
+      "total_mileage": {
+        "name": "Kilometerstand"
+      },
+      "trip1": {
+        "name": "Tageskilometerzähler 1"
+      },
+      "tire_pressure_front": {
+        "name": "Reifendruck vorne"
+      },
+      "tire_pressure_rear": {
+        "name": "Reifendruck hinten"
+      },
+      "next_service_due_date": {
+        "name": "Nächster Servicetermin"
+      },
+      "next_service_remaining_distance": {
+        "name": "Entfernung bis zum Service"
+      },
+      "last_connected_time": {
+        "name": "Letzte Verbindung"
+      },
+      "last_activated_time": {
+        "name": "Letzte Aktivierung"
+      },
+      "fuel_liters": {
+        "name": "Kraftstoffmenge"
+      },
+      "battery_voltage": {
+        "name": "Batteriespannung"
+      },
+      "coolant_temperature": {
+        "name": "Kühlmitteltemperatur"
+      },
+      "energy_level": {
+        "name": "Batterieladestand"
+      },
+      "remaining_range_electric": {
+        "name": "Elektrische Reichweite"
+      },
+      "data_timestamp": {
+        "name": "Zeitpunkt der Fahrzeugdaten"
+      },
+      "tire_pressure_front_left": {
+        "name": "Reifendruck vorne links"
+      },
+      "tire_pressure_front_right": {
+        "name": "Reifendruck vorne rechts"
+      },
+      "tire_pressure_rear_left": {
+        "name": "Reifendruck hinten links"
+      },
+      "tire_pressure_rear_right": {
+        "name": "Reifendruck hinten rechts"
+      }
+    },
+    "binary_sensor": {
+      "low_fuel": {
+        "name": "Niedriger Kraftstoffstand"
+      },
+      "front_tire_pressure_low": {
+        "name": "Reifendruck vorne niedrig"
+      },
+      "rear_tire_pressure_low": {
+        "name": "Reifendruck hinten niedrig"
+      },
+      "service_due_soon": {
+        "name": "Service bald fällig"
+      }
+    },
+    "device_tracker": {
+      "tracker": {
+        "name": "Letzter Standort"
+      }
+    }
+  }
+}

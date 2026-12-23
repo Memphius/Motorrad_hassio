@@ -142,6 +142,7 @@ class BMWMotorradApiClient:
         self._token: TokenData | None = None
         self._token_updated = token_updated
         self._refresh_lock = asyncio.Lock()
+        self._last_cardata_report: dict | None = None
 
     @property
     def token(self) -> TokenData | None:
@@ -370,7 +371,14 @@ class BMWMotorradApiClient:
                                        {"containerId": profile.container_id})
         if not isinstance(data, dict) or not isinstance(data.get("telematicData"), dict):
             raise BMWMotorradApiError("Invalid CarData telematics response")
-        return cardata.parse(profile, data["telematicData"])
+        telematics = data["telematicData"]
+        bike = cardata.parse(profile, telematics)
+        report = cardata.descriptor_report(telematics, bike)
+        if report != self._last_cardata_report:
+            # One schema summary at startup and when availability changes.
+            _LOGGER.warning("CarData field availability: %s", report)
+            self._last_cardata_report = report
+        return bike
 
     async def async_probe_cardata(self, *, create_container: bool = False) -> dict[str, int | str]:
         """Bounded diagnosis; one opt-in container POST, never expose response values."""
