@@ -24,6 +24,40 @@ class BMWMotorradSensorDescription(SensorEntityDescription):
 
 
 SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
+    BMWMotorradSensorDescription(key="tire_pressure_front_left", name="Tire pressure front left",
+        device_class=SensorDeviceClass.PRESSURE, native_unit_of_measurement=UnitOfPressure.BAR,
+        state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
+        value_fn=lambda bike: bike.tire_pressure_front_left_bar),
+    BMWMotorradSensorDescription(key="tire_pressure_front_right", name="Tire pressure front right",
+        device_class=SensorDeviceClass.PRESSURE, native_unit_of_measurement=UnitOfPressure.BAR,
+        state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
+        value_fn=lambda bike: bike.tire_pressure_front_right_bar),
+    BMWMotorradSensorDescription(key="tire_pressure_rear_left", name="Tire pressure rear left",
+        device_class=SensorDeviceClass.PRESSURE, native_unit_of_measurement=UnitOfPressure.BAR,
+        state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
+        value_fn=lambda bike: bike.tire_pressure_rear_left_bar),
+    BMWMotorradSensorDescription(key="tire_pressure_rear_right", name="Tire pressure rear right",
+        device_class=SensorDeviceClass.PRESSURE, native_unit_of_measurement=UnitOfPressure.BAR,
+        state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
+        value_fn=lambda bike: bike.tire_pressure_rear_right_bar),
+    BMWMotorradSensorDescription(key="fuel_liters", name="Fuel volume", icon="mdi:fuel",
+        device_class=SensorDeviceClass.VOLUME, native_unit_of_measurement="L",
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.fuel_liters),
+    BMWMotorradSensorDescription(key="battery_voltage", name="Battery voltage", icon="mdi:battery",
+        device_class=SensorDeviceClass.VOLTAGE, native_unit_of_measurement="V",
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.battery_voltage),
+    BMWMotorradSensorDescription(key="coolant_temperature", name="Coolant temperature", icon="mdi:thermometer",
+        device_class=SensorDeviceClass.TEMPERATURE, native_unit_of_measurement="°C",
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.coolant_temperature),
+    BMWMotorradSensorDescription(key="energy_level", name="Battery level", icon="mdi:battery",
+        device_class=SensorDeviceClass.BATTERY, native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.energy_level),
+    BMWMotorradSensorDescription(key="remaining_range_electric", name="Electric range",
+        device_class=SensorDeviceClass.DISTANCE, native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.remaining_range_electric_km),
+    BMWMotorradSensorDescription(key="data_timestamp", name="Data timestamp", icon="mdi:clock-check",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda bike: bike.data_timestamp),
     BMWMotorradSensorDescription(
         key="fuel_level",
         name="Fuel level",
@@ -130,6 +164,10 @@ class BMWMotorradSensor(BMWMotorradEntity, SensorEntity):
         self._attr_suggested_object_id = f"{self.bike_slug}_{description.key}"
 
     @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+    @property
     def native_value(self):
         return self.entity_description.value_fn(self.bike)
 
@@ -138,8 +176,22 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data.coordinator
-    entities: list[SensorEntity] = []
-    for bike_id in coordinator.data:
-        for description in SENSORS:
-            entities.append(BMWMotorradSensor(coordinator, bike_id, description))
-    async_add_entities(entities)
+    added = set()
+    optional = {"fuel_liters", "battery_voltage", "coolant_temperature", "energy_level",
+                "remaining_range_electric", "data_timestamp", "tire_pressure_front_left", "tire_pressure_front_right",
+                "tire_pressure_rear_left", "tire_pressure_rear_right"}
+
+    def discover():
+        entities = []
+        for bike_id, bike in coordinator.data.items():
+            for description in SENSORS:
+                key = (bike_id, description.key)
+                if key in added or (description.key in optional and description.value_fn(bike) is None):
+                    continue
+                added.add(key)
+                entities.append(BMWMotorradSensor(coordinator, bike_id, description))
+        if entities:
+            async_add_entities(entities)
+
+    discover()
+    entry.async_on_unload(coordinator.async_add_listener(discover))

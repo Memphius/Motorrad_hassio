@@ -357,7 +357,9 @@ class SourceTests(TestCase):
             if "key" in kw and "suggested_display_precision" in kw:
                 d[ast.literal_eval(kw["key"])] = ast.literal_eval(kw["suggested_display_precision"])
         self.assertEqual(d, {"remaining_range": 0, "total_mileage": 0, "trip1": 0,
-                            "next_service_remaining_distance": 0, "tire_pressure_front": 1, "tire_pressure_rear": 1})
+                            "next_service_remaining_distance": 0, "tire_pressure_front": 1, "tire_pressure_rear": 1,
+                            "tire_pressure_front_left":1,"tire_pressure_front_right":1,
+                            "tire_pressure_rear_left":1,"tire_pressure_rear_right":1})
 
     def test_translations_match(self):
         root = Path("custom_components/bmw_motorrad_connectedride")
@@ -549,3 +551,107 @@ class CardataProbeTests(IsolatedAsyncioTestCase):
         r = await c.async_probe_cardata(create_container=True)
         self.assertEqual(r["result"], "container_creation_blocked")
         self.assertEqual(len(c._session.calls), 3)
+
+
+class CardataRuntimeTests(IsolatedAsyncioTestCase):
+    VIN = CardataProbeTests.VIN
+    BASIC = {"brand":"BMW_MOTORRAD", "modelName":"Test Bike", "modelKey":"X"}
+    MAPPING = CardataProbeTests.MAPPING
+    def profile_responses(self, extended=False):
+        name = api.cardata.CONTAINER_NAME if extended else api.cardata.TEST_CONTAINER_NAME
+        return [(200, self.MAPPING), (200, self.BASIC), (200, {"containers":[{"state":"ACTIVE","name":name,"containerId":"private-container"}]})]
+
+    def make_client(self,*responses):
+        c = client(Session(*responses))
+        c._auth_host = api.DEFAULT_AUTH_HOST
+        return c
+
+    async def test_runtime_profile_uses_single_read_every_poll(self):
+        c = self.make_client(*self.profile_responses(), (200, {"telematicData":{
+            api.cardata.DISTANCE:{"value":"12345","unit":"km","timestamp":"2026-12-01T10:00:00Z"},
+            api.cardata.FUEL:{"value":"0","unit":"%"},
+            api.cardata.LAT:{"value":"52","unit":"degrees"},
+            api.cardata.LON:{"value":"4","unit":"degrees"},
+        }}))
+        p = await c.async_discover_cardata()
+        self.assertNotIn(self.VIN, repr(p))
+        b = await c.async_get_cardata_bike(p)
+        self.assertEqual(b.total_mileage_km, 12345)
+        self.assertEqual(b.fuel_level, 0)
+        self.assertEqual(b.latitude, 52)
+        self.assertIsNotNone(b.data_timestamp)
+        self.assertIsNone(b.last_connected_time)
+        self.assertEqual(len(c._session.calls), 4)
+        self.assertNotIn("private-container", repr(p))
+
+    async def test_expanded_does_not_duplicate(self):
+        c = self.make_client(*self.profile_responses(True))
+        p = await c.async_create_extended_cardata()
+        self.assertTrue(p.extended)
+        self.assertTrue(all(call[0]=="GET" for call in c._session.calls))
+
+    async def test_expanded_only_one_post_and_includes_location(self):
+        c = self.make_client(*self.profile_responses(), (201, {"containerId":"private-new","state":"ACTIVE"}))
+        p = await c.async_create_extended_cardata()
+        self.assertTrue(p.extended)
+        self.assertEqual(p.container_id, "private-new")
+        self.assertEqual([x[0] for x in c._session.calls], ["GET","GET","GET","POST"])
+        self.assertIn(api.cardata.LAT, c._session.calls[-1][2]["json"]["technicalDescriptors"])
+
+    async def test_expanded_timeout_not_retried(self):
+        c = self.make_client(*self.profile_responses(), asyncio.TimeoutError())
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c.async_create_extended_cardata()
+        self.assertEqual(sum(call[0]=="POST" for call in c._session.calls), 1)
+
+    async def test_coordinator_cardata_min_hour_and_refresh_only(self):
+        c = self.make_client((200, {"telematicData":{api.cardata.DISTANCE:{"value":"123","unit":"km"}}}))
+        p = api.cardata.Profile(self.VIN,"Test Bike",None,"private-container")
+        e = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
+        co = coordinator.BMWMotorradCoordinator(None,e,c)
+        self.assertEqual(co.kwargs["update_interval"],timedelta(hours=1))
+        self.assertEqual((await co._async_update_data())[self.VIN].total_mileage_km,123)
+        self.assertEqual(len(c._session.calls),1)
+
+    async def test_401_refresh_persists_and_retries_once(self):
+        saved=[]
+        c=self.make_client((401,{}),(200,NEW),(200,{"telematicData":{}}))
+        c._token_updated=saved.append
+        p=api.cardata.Profile(self.VIN,"Test Bike",None,"private-container")
+        await c.async_get_cardata_bike(p)
+        self.assertEqual(len(saved),1)
+        self.assertEqual(saved[0].refresh_token,"new-refresh")
+        self.assertEqual(len(c._session.calls),3)
+
+    def test_strict_units_and_incomplete_location(self):
+        p=api.cardata.Profile(self.VIN,"Test Bike",None,"private-container")
+        b=api.cardata.parse(p,{
+            api.cardata.DISTANCE:{"value":"12","unit":"mi"},
+            api.cardata.FUEL:{"value":"120","unit":"%"},
+            api.cardata.LAT:{"value":"52","unit":"degrees"},
+            api.cardata.VOLTAGE:{"value":"nan","unit":"V"},
+            api.cardata.FRONT_LEFT:{"value":"250","unit":"kPa"},
+        })
+        self.assertAlmostEqual(b.total_mileage_km,19.312128)
+        self.assertIsNone(b.fuel_level)
+        self.assertIsNone(b.latitude)
+        self.assertIsNone(b.battery_voltage)
+        self.assertEqual(b.tire_pressure_front_left_bar,2.5)
+        self.assertIsNone(b.tire_pressure_front_bar)
+
+    async def test_cardata_reauth_saves_profile_without_old_endpoint(self):
+        f=flowmod.BMWMotorradConfigFlow()
+        f.hass=types.SimpleNamespace(session=Session(
+            (200,dict(device_code="code",user_code="fake",verification_uri="https://example.invalid",interval=1)),
+            (200, NEW), *self.profile_responses(True),
+            (200,{"telematicData":{api.cardata.DISTANCE:{"value":"10","unit":"km"}}})))
+        f.target_entry=types.SimpleNamespace(data={**BASE,"auth_host":api.DEFAULT_AUTH_HOST,"token":stored(),"keep":True})
+        await f.async_step_reauth(f.target_entry.data)
+        await f.async_step_reauth_confirm({})
+        f._next_poll=0
+        r=await f.async_step_authorize({})
+        self.assertEqual(r["reason"],"reauth_successful")
+        self.assertEqual(f.target_entry.data["cardata_profile"]["vin"],self.VIN)
+        self.assertTrue(f.target_entry.data["keep"])
+        self.assertEqual(f.target_entry.data["token"]["refresh_token"],"new-refresh")
+        self.assertFalse(any("bmc-user-bikes" in x[1] for x in f.hass.session.calls))

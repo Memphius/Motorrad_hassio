@@ -43,6 +43,15 @@ class BikeData:
     longitude: float | None = field(repr=False)
     raw: dict[str, Any] = field(repr=False)
 
+    fuel_liters: float | None = None
+    battery_voltage: float | None = None
+    coolant_temperature: float | None = None
+    data_timestamp: datetime | None = None
+    tire_pressure_front_left_bar: float | None = None
+    tire_pressure_front_right_bar: float | None = None
+    tire_pressure_rear_left_bar: float | None = None
+    tire_pressure_rear_right_bar: float | None = None
+
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> "BikeData":
         bike_id = str(

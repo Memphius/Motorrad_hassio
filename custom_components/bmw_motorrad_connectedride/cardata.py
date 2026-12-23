@@ -1,0 +1,97 @@
+"""Explicit CarData mappings. Unknown or invalid values stay unavailable."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+import math
+from typing import Any
+
+from .models import BikeData
+
+CONTAINER_NAME = "Home Assistant Motorrad"
+TEST_CONTAINER_NAME = "Home Assistant Motorrad Test"
+
+# Candidate descriptors from BMW CarData's published passenger-vehicle catalogue.
+# Motorcycle support is determined by the response, not assumed.
+DISTANCE = "vehicle.vehicle.travelledDistance"
+FUEL = "vehicle.drivetrain.fuelSystem.level"
+FUEL_L = "vehicle.drivetrain.fuelSystem.remainingFuel"
+RANGE = "vehicle.drivetrain.lastRemainingRange"
+SERVICE = "vehicle.status.serviceDistance.next"
+LAT = "vehicle.cabin.infotainment.navigation.currentLocation.latitude"
+LON = "vehicle.cabin.infotainment.navigation.currentLocation.longitude"
+VOLTAGE = "vehicle.electricalSystem.battery.voltage"
+COOLANT = "vehicle.drivetrain.internalCombustionEngine.engine.ect"
+ELECTRIC_LEVEL = "vehicle.drivetrain.batteryManagement.header"
+ELECTRIC_RANGE = "vehicle.drivetrain.electricEngine.kombiRemainingElectricRange"
+FRONT_LEFT = "vehicle.chassis.axle.row1.wheel.left.tire.pressure"
+FRONT_RIGHT = "vehicle.chassis.axle.row1.wheel.right.tire.pressure"
+REAR_LEFT = "vehicle.chassis.axle.row2.wheel.left.tire.pressure"
+REAR_RIGHT = "vehicle.chassis.axle.row2.wheel.right.tire.pressure"
+DESCRIPTORS = (DISTANCE, FUEL, FUEL_L, RANGE, SERVICE, LAT, LON, VOLTAGE, COOLANT, ELECTRIC_LEVEL, ELECTRIC_RANGE, FRONT_LEFT, FRONT_RIGHT, REAR_LEFT, REAR_RIGHT)
+
+
+@dataclass(slots=True)
+class Profile:
+    vin: str = field(repr=False)
+    name: str
+    model_key: str | None
+    container_id: str | None = field(repr=False)
+    extended: bool = False
+
+    def storage(self) -> dict:
+        return {"vin": self.vin, "name": self.name, "model_key": self.model_key,
+                "container_id": self.container_id, "extended": self.extended}
+
+
+def number(data: dict, key: str, units: dict[str, float], lo: float = 0, hi: float = math.inf) -> float | None:
+    item = data.get(key)
+    if not isinstance(item, dict):
+        return None
+    try:
+        # BMW's odometer sometimes has no unit in the catalogue. Do not guess.
+        unit = item.get("unit")
+        if not isinstance(unit, str) or unit.lower().strip() not in units:
+            return None
+        raw = item.get("value")
+        if isinstance(raw, bool):
+            return None
+        value = float(raw) * units[unit.lower().strip()]
+        return value if math.isfinite(value) and lo <= value <= hi else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def timestamp(item: Any) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(item["timestamp"].replace("Z", "+00:00"))
+        return d if d.tzinfo else None
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def parse(profile: Profile, data: dict) -> BikeData:
+    km = {"km": 1, "m": .001, "mi": 1.609344}
+    pct = {"%": 1, "percent": 1}
+    degrees = {"degrees": 1, "degree": 1, "°": 1, "deg": 1}
+    lat, lon = number(data, LAT, degrees, -90, 90), number(data, LON, degrees, -180, 180)
+    if lat is None or lon is None:
+        lat = lon = None
+    times = [d for key, value in data.items() if key in DESCRIPTORS and (d := timestamp(value)) is not None]
+    return BikeData(
+        bike_id=profile.vin, name=profile.name, vin=profile.vin, type_key=profile.model_key, color=None,
+        fuel_level=number(data, FUEL, pct, 0, 100), energy_level=number(data, ELECTRIC_LEVEL, pct, 0, 100),
+        remaining_range_km=number(data, RANGE, km), remaining_range_electric_km=number(data, ELECTRIC_RANGE, km),
+        total_mileage_km=number(data, DISTANCE, km), trip1_km=None, total_connected_distance_km=None,
+        next_service_remaining_distance_km=number(data, SERVICE, km, -100000),
+        tire_pressure_front_bar=None, tire_pressure_rear_bar=None, next_service_due_date=None,
+        last_connected_time=None, last_activated_time=None, latitude=lat, longitude=lon, raw={},
+        fuel_liters=number(data, FUEL_L, {"l":1,"liter":1,"litre":1}),
+        battery_voltage=number(data, VOLTAGE, {"v":1,"mv":.001}),
+        coolant_temperature=number(data, COOLANT, {"celsius":1,"°c":1,"c":1}, -50, 250),
+        data_timestamp=max(times, default=None),
+        tire_pressure_front_left_bar=number(data, FRONT_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),
+        tire_pressure_front_right_bar=number(data, FRONT_RIGHT, {"bar":1,"kpa":.01,"psi":.0689476}),
+        tire_pressure_rear_left_bar=number(data, REAR_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),
+        tire_pressure_rear_right_bar=number(data, REAR_RIGHT, {"bar":1,"kpa":.01,"psi":.0689476}),
+    )

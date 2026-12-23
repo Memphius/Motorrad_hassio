@@ -144,3 +144,11 @@ De eenmalige, alleen-lezen CarData-proef meldt een geredigeerde samenvatting ook
 
 ## 0.1.8 – optionele CarData-testcontainer
 Na de alleen-lezen diagnose van één primair Motorradtoestel kan de gebruiker afzonderlijk toestemming geven voor één container, uitsluitend voor de descriptor `vehicle.vehicle.travelledDistance`. De lijst wordt opnieuw gecontroleerd; bij een bestaande actieve container volgt geen POST. Bij onduidelijke lijstgegevens of meerdere voertuigen wordt niet geschreven. Bij een onzekere POST-uitkomst wordt nooit automatisch opnieuw geschreven. De container blijft in het BMW-account staan; er worden geen motorcommando's, VINs, tokens of meetwaarden gelogd. De test creëert nog geen HA-entiteiten.
+
+## 0.1.9 – CarData functionele test (voorlopig, geen 0.2.0 release)
+- Op de officiële BMW-authhost kiest nieuwe aanmelding of herautorisatie voor de CarData REST API. De optionele uitgebreide container bevat een beperkte, gedocumenteerde selectie kandidaatvelden, inclusief locatie. De eerdere testcontainer blijft behouden; zonder geldige uitgebreide container kan die testcontainer nog worden gebruikt. Er wordt nooit een container gewijzigd of verwijderd.
+- De eerste test ondersteunt exact één primair gemapt voertuig, geverifieerd als BMW Motorrad. De opgeslagen profielinformatie wordt gebruikt voor één telemetrieverzoek per uur; BMW hanteert accountbrede quota, extra clients en herstarts verbruiken ook aanvragen.
+- Een onbekende meetwaarde of eenheid levert geen verzonnen waarde op. Odometer is live bevestigd in 0.1.8; andere descriptoren moeten nog gevalideerd worden op de motorfiets. Er worden geen autobandposities geïnterpreteerd als motorbanden. Niet-ondersteunde bestaande entiteiten blijven unavailable, zodat automatismen niet van betekenis veranderen.
+- Bij een bestaand apparaat met dezelfde VIN worden apparaatidentificatoren gekoppeld. De bestaande v2 entiteitssleutels blijven behouden als modelnaam overeenkomt.
+- Gebruik HA 2026.3+ voor het eigen lokale motoricoon. Het icoon is een origineel generiek motorontwerp zonder BMW-beeldmerk.
+- Voor 0.2.0: test veldmapping, eenheden, oudere entiteiten/automatiseringen, tokenrotatie, herstart, API-limiet, verschillende motormodellen en veilige installatie/verwijdering. De integratie is onafhankelijk en niet gelieerd aan BMW.

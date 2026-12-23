@@ -19,6 +19,10 @@ class BMWMotorradTracker(BMWMotorradEntity, TrackerEntity):
         self._attr_suggested_object_id = f"{self.bike_slug}_location"
 
     @property
+    def available(self) -> bool:
+        return super().available and self.latitude is not None and self.longitude is not None
+
+    @property
     def latitude(self):
         return self.bike.latitude
 

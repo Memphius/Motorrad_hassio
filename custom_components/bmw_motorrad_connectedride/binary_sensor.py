@@ -55,6 +55,10 @@ class BMWMotorradBinarySensor(BMWMotorradEntity, BinarySensorEntity):
         self._attr_suggested_object_id = f"{self.bike_slug}_{description.key}"
 
     @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+    @property
     def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self.bike)
 

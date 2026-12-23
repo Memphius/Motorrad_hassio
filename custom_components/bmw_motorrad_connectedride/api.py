@@ -15,6 +15,7 @@ import aiohttp
 
 from .const import BIKES_ENDPOINT_TMPL, DEFAULT_AUTH_HOST, DEVICE_CODE_ENDPOINT, SCOPES, TOKEN_ENDPOINT
 from .models import BikeData
+from . import cardata
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
@@ -288,6 +289,88 @@ class BMWMotorradApiClient:
         if not 200 <= status < 300:
             raise BMWMotorradApiError(f"Bike fetch failed (HTTP {status})")
         return self._parse_bikes(data)
+
+    async def _cardata_get(self, path: str, params: dict | None = None) -> Any:
+        if self._auth_host != DEFAULT_AUTH_HOST:
+            raise BMWMotorradApiError("CarData requires official authorization host")
+        token = await self._ensure_token()
+        status, data = await self._request("GET", _CARDATA_HOST + path, bearer=token.access_token,
+                                           cardata=True, params=params)
+        if status == 401:
+            token = await self.async_refresh_token(stale_token=token)
+            status, data = await self._request("GET", _CARDATA_HOST + path, bearer=token.access_token,
+                                               cardata=True, params=params)
+        if status == 401:
+            raise BMWMotorradAuthError("CarData authorization rejected")
+        if status != 200:
+            raise BMWMotorradApiError(f"CarData read failed (HTTP {status})")
+        return data
+
+    async def async_discover_cardata(self) -> cardata.Profile:
+        mappings = await self._cardata_get("/customers/vehicles/mappings")
+        if isinstance(mappings, dict):
+            mappings = mappings.get("mappings", mappings.get("vehicleMappings", [mappings]))
+        if not isinstance(mappings, list) or not all(isinstance(m, dict) for m in mappings):
+            raise BMWMotorradApiError("Invalid CarData mappings")
+        primary = [m["vin"] for m in mappings if m.get("mappingType") == "PRIMARY"
+                   and isinstance(m.get("vin"), str) and re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", m["vin"])]
+        # First testing release intentionally supports exactly one mapped vehicle.
+        if len(primary) != 1 or len(mappings) != 1:
+            raise BMWMotorradApiError("CarData test requires exactly one primary mapped vehicle")
+        vin = primary[0]
+        basic = await self._cardata_get(f"/customers/vehicles/{vin}/basicData")
+        if not isinstance(basic, dict) or re.sub(r"[^a-z0-9]", "", str(basic.get("brand", "")).lower()) not in ("bmwmotorrad", "motorrad"):
+            raise BMWMotorradApiError("CarData vehicle is not confirmed as Motorrad")
+        containers = await self._cardata_get("/customers/containers")
+        if not isinstance(containers, dict) or not isinstance(containers.get("containers"), list):
+            raise BMWMotorradApiError("Invalid CarData container list")
+        records = containers["containers"]
+        if not all(isinstance(c, dict) and c.get("state") in ("ACTIVE", "DELETED") for c in records):
+            raise BMWMotorradApiError("Invalid CarData container state")
+        for name in (cardata.CONTAINER_NAME, cardata.TEST_CONTAINER_NAME):
+            matches = [c for c in records if c.get("state") == "ACTIVE" and c.get("name") == name]
+            if len(matches) > 1:
+                raise BMWMotorradApiError("Ambiguous Home Assistant containers")
+            if matches:
+                cid = matches[0].get("containerId")
+                if not isinstance(cid, str) or not 0 < len(cid) <= 128:
+                    raise BMWMotorradApiError("Invalid CarData container")
+                break
+        else:
+            cid, name = None, None
+        model = basic.get("modelName")
+        model_key = basic.get("modelKey")
+        return cardata.Profile(vin, model if isinstance(model, str) and model else "BMW Motorrad",
+            model_key if isinstance(model_key, str) else None, cid, name == cardata.CONTAINER_NAME)
+
+    async def async_create_extended_cardata(self) -> cardata.Profile:
+        """Only called on explicit confirmation, never from periodic updates."""
+        profile = await self.async_discover_cardata()
+        if profile.extended:
+            return profile
+        token = await self._ensure_token()
+        # Never retry this POST; an uncertain result needs a fresh listing.
+        status, created = await self._request("POST", _CARDATA_HOST + "/customers/containers",
+            bearer=token.access_token, cardata=True, json_payload={
+                "name": cardata.CONTAINER_NAME, "purpose": "Home Assistant motorcycle telemetry",
+                "technicalDescriptors": list(cardata.DESCRIPTORS),
+            })
+        if status != 201 or not isinstance(created, dict) or created.get("state") != "ACTIVE":
+            raise BMWMotorradApiError("Extended container not confirmed; check list before retry")
+        cid = created.get("containerId")
+        if not isinstance(cid, str) or not 0 < len(cid) <= 128:
+            raise BMWMotorradApiError("Extended container ID not confirmed; check list")
+        profile.container_id, profile.extended = cid, True
+        return profile
+
+    async def async_get_cardata_bike(self, profile: cardata.Profile) -> BikeData:
+        if not profile.container_id or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
+            raise BMWMotorradApiError("Invalid stored CarData profile")
+        data = await self._cardata_get(f"/customers/vehicles/{profile.vin}/telematicData",
+                                       {"containerId": profile.container_id})
+        if not isinstance(data, dict) or not isinstance(data.get("telematicData"), dict):
+            raise BMWMotorradApiError("Invalid CarData telematics response")
+        return cardata.parse(profile, data["telematicData"])
 
     async def async_probe_cardata(self, *, create_container: bool = False) -> dict[str, int | str]:
         """Bounded diagnosis; one opt-in container POST, never expose response values."""

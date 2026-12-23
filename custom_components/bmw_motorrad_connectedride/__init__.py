@@ -58,6 +58,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = BMWMotorradCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
 
+    if coordinator.profile:
+        from homeassistant.helpers import device_registry as dr
+        registry = dr.async_get(hass)
+        profile = coordinator.profile
+        if not registry.async_get_device(identifiers={(DOMAIN, profile.vin)}):
+            matches = [device for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
+                       if device.serial_number == profile.vin]
+            if len(matches) == 1:
+                registry.async_update_device(matches[0].id,
+                    new_identifiers=matches[0].identifiers | {(DOMAIN, profile.vin)})
     entry.runtime_data = RuntimeData(client=client, coordinator=coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

@@ -9,7 +9,7 @@
           "country": "Landcode (bijvoorbeeld nl-NL)",
           "api_host": "Motorrad API-host",
           "auth_host": "BMW CarData auth-host",
-          "poll_interval": "Poll-interval (seconden)",
+          "poll_interval": "Poll-interval (seconden, CarData minimaal 3600)",
           "verify_ssl": "SSL verifiëren"
         }
       },
@@ -28,6 +28,13 @@
       "cardata_create_container": {
         "title": "Eén testcontainer aanmaken",
         "description": "BMW herkent één primaire motorfiets. Verzenden maakt maximaal één CarData-container aan voor de kilometerstand, gevolgd door één leespoging. Dit wijzigt je BMW-account, niet je motor. Bij twijfel over de aanmaak wordt niet opnieuw geschreven. Sluit om te annuleren."
+      },
+      "cardata_extended": {
+        "title": "CarData motorentiteiten",
+        "description": "BMW herkent één primaire motorfiets. Kies of je één uitgebreidere container wilt aanmaken met beschikbare motorinformatie, inclusief locatie. De eerdere testcontainer blijft behouden. Bij een fout wordt niet automatisch opnieuw aangemaakt.",
+        "data": {
+          "expand": "Uitgebreide container aanmaken (inclusief locatie)"
+        }
       }
     },
     "error": {
@@ -42,7 +49,9 @@
       "already_configured": "Deze client-ID is al geconfigureerd.",
       "authorization_expired": "Autorisatie is verlopen of geweigerd. Start de autorisatie opnieuw.",
       "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie.",
-      "cardata_probe_complete": "Diagnose afgerond, integratie niet gewijzigd.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; brand: {basic_brand}; shape: {basic_shape}; known fields: {basic_known_fields}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; create HTTP: {create_http}; created: {container_created}; odometer: {odometer_present}; result: {result}."
+      "cardata_probe_complete": "Diagnose afgerond, integratie niet gewijzigd.  Mapping HTTP: {mapping_http}; vehicles: {mapped}; PRIMARY: {primary}; basic HTTP: {basic_http}; brand: {basic_brand}; shape: {basic_shape}; known fields: {basic_known_fields}; Motorrad: {motorcycles}; containers HTTP: {containers_http}; telematics HTTP: {telematics_http}; fields: {telematics_fields}; requests: {requests}; create HTTP: {create_http}; created: {container_created}; odometer: {odometer_present}; result: {result}.",
+      "cardata_expansion_failed": "Container niet bevestigd. Controleer het BMW CarData-portaal voordat je opnieuw probeert.",
+      "cardata_read_failed": "CarData uitlezen mislukt. Bestaande instellingen zijn niet gewijzigd."
     }
   },
   "entity": {
@@ -76,6 +85,36 @@
       },
       "last_activated_time": {
         "name": "Laatst actief"
+      },
+      "fuel_liters": {
+        "name": "Brandstofvolume"
+      },
+      "battery_voltage": {
+        "name": "Accuspanning"
+      },
+      "coolant_temperature": {
+        "name": "Koelvloeistoftemperatuur"
+      },
+      "energy_level": {
+        "name": "Accuniveau"
+      },
+      "remaining_range_electric": {
+        "name": "Elektrische actieradius"
+      },
+      "data_timestamp": {
+        "name": "Tijdstip voertuigdata"
+      },
+      "tire_pressure_front_left": {
+        "name": "Bandenspanning linksvoor"
+      },
+      "tire_pressure_front_right": {
+        "name": "Bandenspanning rechtsvoor"
+      },
+      "tire_pressure_rear_left": {
+        "name": "Bandenspanning linksachter"
+      },
+      "tire_pressure_rear_right": {
+        "name": "Bandenspanning rechtsachter"
       }
     },
     "binary_sensor": {

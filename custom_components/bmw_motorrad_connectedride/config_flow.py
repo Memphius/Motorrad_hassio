@@ -42,6 +42,8 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._probe_started = False
         self._create_offered = False
         self._create_started = False
+        self._extended_started = False
+        self._profile = None
 
     async def _start_authorization(self, data: dict[str, Any]) -> None:
         client = BMWMotorradApiClient(
@@ -126,6 +128,18 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 # If an exchange succeeded but a data request was transiently
                 # unavailable, reuse the new token rather than the spent code.
+                if client._auth_host == DEFAULT_AUTH_HOST:
+                    token = client.token
+                    if token is None:
+                        raise BMWMotorradAuthError("Missing BMW token")
+                    if self._reauth_entry is not None:
+                        old = self._reauth_entry.data.get("token") or {}
+                        if old.get("gcid") and old["gcid"] != token.gcid:
+                            return self.async_abort(reason="account_mismatch")
+                    self._profile = await client.async_discover_cardata()
+                    if self._profile.extended:
+                        return await self._finish_cardata()
+                    return await self.async_step_cardata_extended()
                 bikes = await client.async_get_bikes()
                 token = client.token
                 if token is None:
@@ -194,3 +208,48 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         _LOGGER.warning("CarData diagnostic (one container authorized): %s", report)
         return self.async_abort(reason="cardata_probe_complete",
                                 description_placeholders={key: str(value) for key, value in report.items()})
+
+    async def async_step_cardata_extended(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        if self._client is None or self._profile is None or self._extended_started:
+            return self.async_abort(reason="authorization_expired")
+        if user_input is None:
+            return self.async_show_form(step_id="cardata_extended", data_schema=vol.Schema({
+                vol.Required("expand", default=True): bool,
+            }))
+        self._extended_started = True
+        if user_input.get("expand") is True:
+            try:
+                self._profile = await self._client.async_create_extended_cardata()
+            except BMWMotorradApiError:
+                _LOGGER.warning("Extended CarData container not confirmed; no automatic retry")
+                # The existing odometer container remains usable, if present.
+                if not self._profile.container_id:
+                    return self.async_abort(reason="cardata_expansion_failed")
+        if not self._profile.container_id:
+            return self.async_abort(reason="cardata_expansion_failed")
+        return await self._finish_cardata()
+
+    async def _finish_cardata(self) -> FlowResult:
+        client, profile = self._client, self._profile
+        if client is None or profile is None or not profile.container_id or self._user_input is None:
+            return self.async_abort(reason="cardata_expansion_failed")
+        try:
+            bike = await client.async_get_cardata_bike(profile)
+        except BMWMotorradApiError:
+            return self.async_abort(reason="cardata_read_failed")
+        if client.token is None:
+            return self.async_abort(reason="authorization_expired")
+        if self._reauth_entry is not None:
+            old_profile = self._reauth_entry.data.get("cardata_profile")
+            if old_profile and old_profile.get("vin") != profile.vin:
+                return self.async_abort(reason="account_mismatch")
+        _LOGGER.warning("CarData runtime verified: extended=%s, available=%s", profile.extended,
+            ",".join(key for key in ("total_mileage_km","fuel_level","remaining_range_km",
+                "next_service_remaining_distance_km","latitude","longitude","fuel_liters","battery_voltage",
+                "coolant_temperature","energy_level","remaining_range_electric_km","data_timestamp",
+                "tire_pressure_front_left_bar","tire_pressure_front_right_bar","tire_pressure_rear_left_bar","tire_pressure_rear_right_bar")
+                if getattr(bike, key) is not None) or "none")
+        updates = {"token": client.token.as_storage_dict(), "cardata_profile": profile.storage()}
+        if self._reauth_entry is not None:
+            return self.async_update_reload_and_abort(self._reauth_entry, data_updates=updates)
+        return self.async_create_entry(title="BMW Motorrad ConnectedRide", data={**self._user_input, **updates})
