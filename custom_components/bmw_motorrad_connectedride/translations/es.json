@@ -136,5 +136,11 @@
         "name": "Última ubicación"
       }
     }
+  },
+  "services": {
+    "cloudsync_probe": {
+      "name": "Diagnóstico CloudSync",
+      "description": "Prueba una vez la autorización existente. Solo se registran la disponibilidad de campos y el estado HTTP. No se modifica la motocicleta ni los contenedores."
+    }
   }
 }

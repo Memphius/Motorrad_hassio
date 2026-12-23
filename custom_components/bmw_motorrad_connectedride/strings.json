@@ -136,5 +136,11 @@
         "name": "Last location"
       }
     }
+  },
+  "services": {
+    "cloudsync_probe": {
+      "name": "CloudSync diagnostic",
+      "description": "Test the existing authorization once. Only field availability and HTTP status are logged. No vehicle or container changes."
+    }
   }
 }

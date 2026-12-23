@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_CLIENT_ID
@@ -19,11 +20,30 @@ from .const import (
 )
 from .coordinator import BMWMotorradCoordinator
 
+_LOGGER = logging.getLogger(__name__)
+
 
 @dataclass(slots=True)
 class RuntimeData:
     client: BMWMotorradApiClient
     coordinator: BMWMotorradCoordinator
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register a manually triggered, read-only experimental diagnostic."""
+    async def probe(call) -> None:
+        active = [entry.runtime_data for entry in hass.config_entries.async_entries(DOMAIN)
+                  if isinstance(getattr(entry, "runtime_data", None), RuntimeData)
+                  and entry.runtime_data.coordinator.profile is not None]
+        if len(active) != 1:
+            _LOGGER.warning("CloudSync diagnostic: exactly one loaded CarData profile required")
+            return
+        runtime = active[0]
+        report = await runtime.client.async_probe_cloudsync(runtime.coordinator.profile)
+        _LOGGER.warning("CloudSync diagnostic (read-only): %s", report)
+
+    hass.services.async_register(DOMAIN, "cloudsync_probe", probe)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

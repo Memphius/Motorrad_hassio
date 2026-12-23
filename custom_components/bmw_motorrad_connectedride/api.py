@@ -15,7 +15,7 @@ import aiohttp
 
 from .const import BIKES_ENDPOINT_TMPL, DEFAULT_AUTH_HOST, DEVICE_CODE_ENDPOINT, SCOPES, TOKEN_ENDPOINT
 from .models import BikeData
-from . import cardata
+from . import cardata, cloudsync
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
@@ -379,6 +379,55 @@ class BMWMotorradApiClient:
             _LOGGER.warning("CarData field availability: %s", report)
             self._last_cardata_report = report
         return bike
+
+    async def async_probe_cloudsync(self, profile: cardata.Profile) -> dict:
+        """Explicit diagnostic only; at most two GETs, no fallback on access denial."""
+        report = {"bikes_http": "not_tested", "tracks_http": "not_tested", "matched": 0,
+                  "requests": 0, "result": "not_tested"}
+        if self._auth_host != DEFAULT_AUTH_HOST or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
+            report["result"] = "unsupported_profile"
+            return report
+        try:
+            # Do not refresh solely for this experimental source, or send an expired token.
+            token = self._token
+            if token is None or token.expires_at <= datetime.now(tz=UTC):
+                report["result"] = "no_current_token"
+                return report
+            async def get(path: str):
+                report["requests"] += 1
+                return await self._request("GET", cloudsync.HOST + path,
+                    bearer=token.access_token, params={"limit": 200})
+            code, payload = await get(cloudsync.BIKES_PATH)
+            report["bikes_http"] = code
+            if code != 200:
+                report["result"] = "access_denied" if code in (401, 403) else "read_failed"
+                return report
+            items = cloudsync.records(payload, ("items", "bikes"))
+            if items is None:
+                report["result"] = "unexpected_schema"
+                return report
+            matched = [item for item in items if cloudsync.matches(item, profile.vin)]
+            report["matched"] = len(matched)
+            if len(matched) != 1:
+                report["result"] = "identity_not_confirmed"
+                return report
+            report["fields"] = {key: cloudsync.status(matched[0], key, bounds)
+                                for key, bounds in cloudsync.BIKE_FIELDS.items()}
+            report["result"] = "bike_schema_confirmed"
+            code, payload = await get(cloudsync.TRACKS_PATH)
+            report["tracks_http"] = code
+            if code == 200:
+                tracks = cloudsync.records(payload, ("items", "recordedTracks", "recordedtracks"))
+                if tracks is not None:
+                    digest = hashlib.sha256(profile.vin.encode("ascii")).hexdigest()
+                    own = [item for item in tracks if item.get("bikeId") in (profile.vin, digest)]
+                    report["matched_tracks"] = len(own)
+                    report["track_fields"] = [key for key in cloudsync.TRACK_FIELDS if any(
+                        cloudsync.status(item, key, (-float("inf"), float("inf"))) == "present" for item in own)]
+            return report
+        except BMWMotorradApiError:
+            report["result"] = "transport_or_schema_error"
+            return report
 
     async def async_probe_cardata(self, *, create_container: bool = False) -> dict[str, int | str]:
         """Bounded diagnosis; one opt-in container POST, never expose response values."""

@@ -1,7 +1,7 @@
 # BMW Motorrad ConnectedRide for Home Assistant
 
 
-An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. Version 0.1.9.1 is a test build, not the stable 0.2.0 release.
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. Version 0.1.9.2 is a test build, not the stable 0.2.0 release.
 
 ## Requirements
 
@@ -40,6 +40,12 @@ The API supplies only data BMW makes available for the particular motorcycle. Th
 
 Existing entity IDs are retained where their unique IDs and vehicle identity match. Unsupported values remain unavailable. A recent successful API request does not mean the underlying vehicle data is recent. Use the vehicle data timestamp to check freshness.
 
+## Experimental CloudSync diagnostic (0.1.9.2)
+
+Run `bmw_motorrad_connectedride.cloudsync_probe` from Developer Tools > Actions after loading one CarData profile. It uses the current token for at most two read-only requests to the BMW ConnectedRide host, stops if access is denied, and records only fixed field labels and statuses. No raw telemetry or identity data is logged. It never replaces existing sensor values or modifies containers.
+
+Field reference: [bmw-ce04-ha CloudSync documentation](https://github.com/perstromqvist/bmw-ce04-ha/blob/main/custom_components/bmw_ce04/docs/cloudsync_fields.md). CloudSync support is experimental and not guaranteed by BMW CarData authorization.
+
 ## Polling and privacy
 
 CarData polls at most once per hour in normal operation (24 requests per day); initial setup, restarts, reauthentication and other API clients also use BMW's account-wide quota. Token renewal is persisted by Home Assistant. Tokens, VINs and GPS coordinates are never printed in integration diagnostic logs. Credentials and the vehicle profile are necessarily stored privately in Home Assistant configuration entries; do not share raw configuration backups.
@@ -58,6 +64,7 @@ Run `python -m unittest discover -s tests -v` with aiohttp installed. Tests use 
 | 0.1.8 | Explicit one-descriptor test container; odometer confirmed |
 | 0.1.9 | Persistent CarData profile, optional expanded container, entity compatibility, initial motorcycle branding |
 | 0.1.9.1 | Field-level redacted diagnostics, five languages, corrected steering artwork, removal of deprecated HA calls |
+| 0.1.9.2 | Opt-in CloudSync schema diagnostic; no automatic polling or sensor changes |
 | 0.2.0 | Planned stable release after live mapping, restart/refresh, compatibility, security and installation tests |
 
 Source: [BMW CarData API documentation](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation) and [BMW Motorrad CarData](https://www.bmw-motorrad.nl/nl/service/bmw-motorrad-cardata.html). The descriptor selection is a test set; a complete Motorrad-specific catalogue is not yet validated. The artwork is an original generic motorcycle illustration.

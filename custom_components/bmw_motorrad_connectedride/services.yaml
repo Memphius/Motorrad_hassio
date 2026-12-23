@@ -1,0 +1,3 @@
+cloudsync_probe:
+  name: CloudSync diagnostic
+  description: Test existing authorization against the ConnectedRide CloudSync API once. Only field availability and HTTP status are logged; no raw values, identifiers or tokens. Does not change the vehicle or any container.

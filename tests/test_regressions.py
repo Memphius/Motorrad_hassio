@@ -721,3 +721,60 @@ class LocalizationAndDiagnosticsTests(TestCase):
         root=Path("custom_components/bmw_motorrad_connectedride")
         self.assertNotIn("registry.async_get_device(",(root/"__init__.py").read_text())
         self.assertIn("from homeassistant.components.device_tracker import TrackerEntity",(root/"device_tracker.py").read_text())
+
+
+class CloudSyncProbeTests(IsolatedAsyncioTestCase):
+    VIN = "WB10A123456789012"
+
+    def make_client(self, *responses):
+        c = client(Session(*responses))
+        c._auth_host = api.DEFAULT_AUTH_HOST
+        return c
+
+    def profile(self):
+        return api.cardata.Profile(self.VIN, "Test", None, "private-container")
+
+    async def test_success_only_safe_summary_and_no_writes(self):
+        import hashlib
+        digest = hashlib.sha256(self.VIN.encode()).hexdigest()
+        c = self.make_client((200, {"items": [{"hashedLongVin": digest, "fuelLevel": 40,
+            "tirePressureFront": 2.4, "lastConnectedLat": 52.123456, "unknownPrivateKey": "private-value"}]}),
+            (200, {"recordedTracks": [{"bikeId": digest, "rideDistance": 1000, "title": "private-title"}]}))
+        r = await c.async_probe_cloudsync(self.profile())
+        self.assertEqual(r["result"], "bike_schema_confirmed")
+        self.assertEqual(r["fields"]["fuelLevel"], "present")
+        self.assertEqual(r["matched_tracks"], 1)
+        self.assertEqual(r["track_fields"], ["rideDistance"])
+        self.assertEqual([x[0] for x in c._session.calls], ["GET", "GET"])
+        for method,url,kw in c._session.calls:
+            self.assertTrue(url.startswith(api.cloudsync.HOST + "/"))
+            self.assertFalse(kw["allow_redirects"])
+            self.assertTrue(kw["ssl"])
+        for secret in (self.VIN, digest, "private-value", "private-title", "52.123456", "unknownPrivateKey", "old-access"):
+            self.assertNotIn(secret, repr(r))
+
+    async def test_access_denial_not_retried(self):
+        for status in (401, 403, 429):
+            c = self.make_client((status, {"unknown": "private"}))
+            r = await c.async_probe_cloudsync(self.profile())
+            self.assertEqual(r["bikes_http"], status)
+            self.assertEqual(len(c._session.calls), 1)
+
+    async def test_no_match_does_not_fetch_rides(self):
+        c = self.make_client((200, {"bikes": [{"vin": "different"}]}))
+        r = await c.async_probe_cloudsync(self.profile())
+        self.assertEqual(r["result"], "identity_not_confirmed")
+        self.assertEqual(len(c._session.calls), 1)
+
+    async def test_expired_token_no_requests(self):
+        c = self.make_client()
+        c.token.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        r = await c.async_probe_cloudsync(self.profile())
+        self.assertEqual(r["result"], "no_current_token")
+        self.assertEqual(len(c._session.calls), 0)
+
+    async def test_untrusted_auth_host_no_requests(self):
+        c = client(Session())
+        r = await c.async_probe_cloudsync(self.profile())
+        self.assertEqual(r["result"], "unsupported_profile")
+        self.assertEqual(len(c._session.calls), 0)

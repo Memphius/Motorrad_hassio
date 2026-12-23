@@ -136,5 +136,11 @@
         "name": "Laatste locatie"
       }
     }
+  },
+  "services": {
+    "cloudsync_probe": {
+      "name": "CloudSync-diagnose",
+      "description": "Test de bestaande autorisatie eenmalig. Alleen veldbeschikbaarheid en HTTP-status worden gelogd. Geen wijzigingen aan motor of containers."
+    }
   }
 }
