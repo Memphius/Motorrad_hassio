@@ -38,7 +38,7 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     BMWMotorradSensorDescription(key="location_timestamp", translation_key="location_timestamp",
         device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda bike: reference(bike, "location")[0]),
-    BMWMotorradSensorDescription(key="total_connected_distance", translation_key="total_connected_distance",
+    BMWMotorradSensorDescription(key="total_connected_distance", translation_key="total_connected_distance", suggested_display_precision=0,
         device_class=SensorDeviceClass.DISTANCE, native_unit_of_measurement=UnitOfLength.KILOMETERS,
         state_class=SensorStateClass.TOTAL, value_fn=lambda bike: bike.total_connected_distance_km),
     BMWMotorradSensorDescription(key="total_connected_duration", translation_key="total_connected_duration",
@@ -83,7 +83,7 @@ SENSORS: tuple[BMWMotorradSensorDescription, ...] = (
     BMWMotorradSensorDescription(key="energy_level", translation_key="energy_level", icon="mdi:battery",
         device_class=SensorDeviceClass.BATTERY, native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.energy_level),
-    BMWMotorradSensorDescription(key="remaining_range_electric", translation_key="remaining_range_electric",
+    BMWMotorradSensorDescription(key="remaining_range_electric", translation_key="remaining_range_electric", suggested_display_precision=0,
         device_class=SensorDeviceClass.DISTANCE, native_unit_of_measurement=UnitOfLength.KILOMETERS,
         state_class=SensorStateClass.MEASUREMENT, value_fn=lambda bike: bike.remaining_range_electric_km),
     BMWMotorradSensorDescription(key="data_timestamp", translation_key="data_timestamp", icon="mdi:clock-check",
@@ -217,6 +217,62 @@ class BMWMotorradSensor(BMWMotorradEntity, SensorEntity):
         return self.entity_description.value_fn(self.bike)
 
 
+SOURCE_OPTIONS = ["not_tested", "not_configured", "success", "failed",
+                  "authorization_failed", "quota_blocked"]
+REFRESH_OPTIONS = ["not_tested", "success", "failed", "reauth_required"]
+DIAGNOSTIC_SENSORS = (
+    SensorEntityDescription(key="cloudsync_status", translation_key="cloudsync_status",
+        device_class=SensorDeviceClass.ENUM, options=SOURCE_OPTIONS, entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:cloud-outline"),
+    SensorEntityDescription(key="cardata_status", translation_key="cardata_status",
+        device_class=SensorDeviceClass.ENUM, options=SOURCE_OPTIONS, entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:cloud-check-outline"),
+    SensorEntityDescription(key="cardata_requests_today", translation_key="cardata_requests_today",
+        entity_category=EntityCategory.DIAGNOSTIC, icon="mdi:counter"),
+    SensorEntityDescription(key="token_refresh_status", translation_key="token_refresh_status",
+        device_class=SensorDeviceClass.ENUM, options=REFRESH_OPTIONS, entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:key-chain"),
+)
+
+
+class BMWMotorradDiagnosticSensor(BMWMotorradEntity, SensorEntity):
+    """Report source failures independently of overall coordinator availability."""
+
+    def __init__(self, coordinator, bike_id, description):
+        super().__init__(coordinator, bike_id)
+        self.entity_description = description
+        self._attr_unique_id = f"v2_{self.bike_slug}_{description.key}"
+        self._attr_suggested_object_id = f"{self.bike_slug}_{description.key}"
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def native_value(self):
+        key = self.entity_description.key
+        client = self.coordinator.client
+        if key == "cardata_requests_today":
+            return client.usage()["requests"]
+        if key == "token_refresh_status":
+            return client.refresh_status
+        return self.coordinator.source_status[key.removesuffix("_status")]
+
+    @property
+    def extra_state_attributes(self):
+        key = self.entity_description.key
+        client = self.coordinator.client
+        if key == "cardata_requests_today":
+            return {**client.usage(), "scope": "this_config_entry"}
+        if key == "token_refresh_status":
+            return {"http_status": client.http_status["refresh"],
+                    "last_success_utc": client.last_refresh_success.isoformat() if client.last_refresh_success else None}
+        source = key.removesuffix("_status")
+        attempt = self.coordinator.source_attempt[source]
+        return {"http_status": self.coordinator.source_http[source],
+                "last_attempt_utc": attempt.isoformat() if attempt else None}
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -235,6 +291,12 @@ async def async_setup_entry(
                     continue
                 added.add(key)
                 entities.append(BMWMotorradSensor(coordinator, bike_id, description))
+            if coordinator.profile:
+                for description in DIAGNOSTIC_SENSORS:
+                    key = (bike_id, description.key)
+                    if key not in added:
+                        added.add(key)
+                        entities.append(BMWMotorradDiagnosticSensor(coordinator, bike_id, description))
         if entities:
             async_add_entities(entities)
 

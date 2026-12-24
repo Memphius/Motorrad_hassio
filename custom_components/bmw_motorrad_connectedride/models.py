@@ -50,6 +50,9 @@ class BikeData:
     cloudsync_record_changed: datetime | None = None
     cardata_timestamp: datetime | None = None
     odometer_regression: bool = False
+    odometer_retained: bool = False
+    odometer_cached_reference: datetime | None = None
+    odometer_cached_kind: str = "unknown"
     total_connected_duration_s: float | None = None
     charging_time_min: float | None = None
     fuel_liters: float | None = None

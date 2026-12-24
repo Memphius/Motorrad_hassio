@@ -5,7 +5,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 
-An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. The 0.1.9.7 test series is in live validation; 0.2.0 is the planned first stable release.
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. The 0.1.9.7 test series is in live validation; 0.1.9.8 is a test candidate and 0.2.0 is the planned first stable release.
 
 ## License and credits
 
@@ -162,7 +162,7 @@ Field reference: [bmw-ce04-ha CloudSync documentation](https://github.com/perstr
 
 ## Polling and privacy
 
-Normal CarData telemetry polls are limited to once per hour (approximately 24 telemetry requests per day per configured profile); image, setup, restart, reauthentication, diagnostics and other API clients can also use BMW's account-wide quota. Token renewal is persisted by Home Assistant. Tokens, VINs and GPS coordinates are never printed in integration diagnostic logs. Credentials and the vehicle profile are necessarily stored privately in Home Assistant configuration entries; do not share raw configuration backups.
+Normal CarData telemetry polls are limited to once per hour (approximately 24 telemetry requests per day per configured profile); image, setup, restart, reauthentication, diagnostics and other API clients can also use BMW's account-wide quota. The 0.1.9.8 local request counter and HTTP 429 guard persist for the current UTC day across a normal Home Assistant restart. Token renewal is persisted by Home Assistant. Tokens, VINs and GPS coordinates are never printed in integration diagnostic logs. Credentials and the vehicle profile are necessarily stored privately in Home Assistant configuration entries; do not share raw configuration backups.
 
 The diagnostic log reports only allowlisted field labels, availability categories and known measurement units. It contains no measurement values, arbitrary response keys or identifiers. CarData container creation requires explicit confirmation, is not automatically retried and does not issue a vehicle command.
 
@@ -333,3 +333,40 @@ fuel consumption and service information) were identified in the general BMW
 catalogue, but have not been added to the account because motorcycle support
 and units must first be established. See the [API guide](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation)
 and [catalogue snapshot](https://github.com/JustChr/BavarianData/blob/main/custom_components/bavariandata/catalogue.json).
+
+### 0.1.9.8 test candidate — source and quota visibility
+
+Four new diagnostic sensors are created for configured CarData profiles:
+
+| Sensor | Meaning |
+| --- | --- |
+| CloudSync status | Last normal CloudSync poll result, HTTP status when received, and UTC attempt time. |
+| CarData status | Last normal CarData telemetry poll result, HTTP status when received, and UTC attempt time; not the HTTP status of the image. |
+| CarData requests today | Attempts made by this loaded configuration entry to CarData, including image requests, retries and diagnostics. Includes attempts that did not receive an HTTP response. |
+| Token refresh status | Most recent refresh result in the current runtime, HTTP status when received, and last successful refresh time if observed. |
+
+The counter and 429 block are stored with the configuration entry for the
+current UTC day. A restart does not clear a recorded 429 block. The counter
+starts when this version is installed; setup and reauthentication requests
+made by separate clients, other integrations and other installations are
+not included. It is not BMW's account-wide remaining quota. Diagnostics
+reflect the latest coordinator update, not continuous request monitoring.
+
+If a source temporarily fails while the other source still provides data,
+the last previously observed odometer can remain visible during that
+runtime, marked `freshness: stale` and `retained: true`, with its original
+reference timestamp. If a lower reading was rejected, `regression_rejected`
+also stays visible. No synthetic increment or measurement time is created.
+The local high-water guard still persists across restarts; the retained
+snapshot itself does not. When both sources fail, ordinary telemetry becomes
+unavailable.
+
+CloudSync now retries an HTTP 401 once after a serialized token refresh.
+An HTTP 403 does not prompt repeated refresh attempts. A successful refresh
+is persisted before the next request. These are offline-tested behaviours,
+not evidence that every BMW account, region or model is supported.
+
+All distance and trip displays suggest whole kilometres, including connected
+distance and electric range; tyre pressures suggest one decimal place.
+Existing entity IDs and underlying precision are unchanged. The optional
+dashboard example includes the new integration diagnostics.

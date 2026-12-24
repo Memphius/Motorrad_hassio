@@ -148,6 +148,40 @@
       },
       "location_timestamp": {
         "name": "Location reference timestamp"
+      },
+      "cloudsync_status": {
+        "name": "CloudSync status",
+        "state": {
+          "not_tested": "Not tested",
+          "not_configured": "Not configured",
+          "success": "Successful",
+          "failed": "Failed",
+          "authorization_failed": "Authorization failed",
+          "quota_blocked": "Quota blocked"
+        }
+      },
+      "cardata_status": {
+        "name": "CarData status",
+        "state": {
+          "not_tested": "Not tested",
+          "not_configured": "Not configured",
+          "success": "Successful",
+          "failed": "Failed",
+          "authorization_failed": "Authorization failed",
+          "quota_blocked": "Quota blocked"
+        }
+      },
+      "cardata_requests_today": {
+        "name": "CarData requests today"
+      },
+      "token_refresh_status": {
+        "name": "Token refresh status",
+        "state": {
+          "not_tested": "Not tested",
+          "success": "Successful",
+          "failed": "Failed",
+          "reauth_required": "Reauthentication required"
+        }
       }
     },
     "binary_sensor": {
