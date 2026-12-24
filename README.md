@@ -123,17 +123,36 @@ The API supplies only data BMW makes available for the particular motorcycle. Th
 
 | Entity or category | Status |
 | --- | --- |
-| Odometer | Confirmed live |
-| Remaining range | Confirmed live |
-| Vehicle data timestamp | Confirmed live |
-| Fuel level and volume | Requested; motorcycle availability pending |
-| Service distance and warnings | Requested; motorcycle availability pending |
-| GPS location | Requested with explicit consent; availability pending |
-| Battery voltage, energy level, electric range, coolant temperature | Requested; model-dependent |
-| Tire pressures | Position-specific candidate descriptors; never assume car wheel positions are motorcycle front/rear |
-| Legacy trip, connection, activation and service-date sensors | Retained for compatibility; unavailable until an equivalent validated field exists |
+| Odometer and remaining range | Observed via CarData. A lower odometer reading than the stored maximum is suppressed. |
+| Fuel percentage, trip, service date and distance, front/rear pressures | Observed via CloudSync. These can be old even when the API is reachable. |
+| Fuel volume | Requires a supported unit. A numeric value alone is insufficient. |
+| GPS location | Requires consent and a usable reference time within 24 hours. An unavailable tracker does not establish where the motorcycle is. |
+| Battery voltage, energy level, electric range and coolant temperature | Optional and model-dependent. |
+| CarData tyre diagnostics | A response with four positions does not establish motorcycle wheel mapping, measured pressures or wear. |
+| Connection, activation and record modification | Separate timestamps. Missing values remain unavailable. |
+| Vehicle image and model reference | Separate entities. An available image entity alone does not verify a new download or paint match. |
 
-Existing entity IDs are retained where their unique IDs and vehicle identity match. Unsupported values remain unavailable. A recent successful API request does not mean the underlying vehicle data is recent. Use the vehicle data timestamp to check freshness.
+Existing entity IDs are retained where their unique IDs and vehicle identity match.
+Optional sensors can appear later when supported values arrive.
+
+### Reading the dashboard
+
+Check **Last successful API request** alongside **Data source**, the CarData
+measurement time and the CloudSync connection time. For a configured CarData
+profile, a successful update means at least one source returned a snapshot.
+The source label describes the selected fields. It is not an HTTP status report.
+A switch to CloudSync alone can coincide with missing timestamps or an
+unavailable odometer. Check individual attributes such as `freshness` and
+`regression_rejected` where present. An old reading can remain visible.
+An unavailable pressure warning must never be treated as an all-clear.
+
+### Validation scope for 0.1.9.7
+
+On one R 1300 GS configuration, the successful API request timestamp advanced
+hourly during observation. The source temporarily changed from combined data
+to CloudSync alone and later returned to combined data. The reason is
+unconfirmed. This does not verify uninterrupted CarData access, token rotation,
+reauthorization, current vehicle readings or support for other models.
 
 ## Optional CloudSync diagnostic
 
@@ -168,9 +187,9 @@ Report issues via [GitHub Issues](https://github.com/Memphius/Motorrad_hassio/is
 
 ### 0.1.9.3 test build — CloudSync and motorcycle models
 
-With a verified CarData profile, CloudSync is now the primary source (one bike
-GET per update; minimum interval one hour). On a failed read, the existing
-CarData container is the fallback; no new containers or motorcycle commands.
+With a verified CarData profile, in 0.1.9.3 CloudSync was the primary source (one bike
+GET per update; minimum interval one hour). From 0.1.9.4 onward both sources are checked on ordinary hourly polls (see below). In 0.1.9.3 the existing
+CarData container was the fallback; no new containers or motorcycle commands.
 Only one exact VIN/SHA-256 match is accepted. The existing device and entity
 identifiers are preserved. A source sensor indicates which API supplied the
 snapshot. Missing fields are unavailable rather than replaced with assumed
@@ -309,8 +328,7 @@ identifiers. The passenger-car layout is not interpreted as motorcycle wheel
 mapping; no invented pressure or wear sensors are added. It still uses a
 maximum of three requests, no additional containers or credentials.
 
-The live diagnosis and 24-hour test must determine whether more telemetry is
-returned. Other descriptor candidates (tyre target pressure, tyre temperature,
+Further validation requires fresh, timestamped motorcycle data. Other descriptor candidates (tyre target pressure, tyre temperature,
 fuel consumption and service information) were identified in the general BMW
 catalogue, but have not been added to the account because motorcycle support
 and units must first be established. See the [API guide](https://bmw-cardata.bmwgroup.com/customer/public/api-documentation)
