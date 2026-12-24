@@ -148,6 +148,40 @@
       },
       "location_timestamp": {
         "name": "Referenzzeitpunkt Standort"
+      },
+      "cloudsync_status": {
+        "name": "CloudSync-Status",
+        "state": {
+          "not_tested": "Nicht getestet",
+          "not_configured": "Nicht konfiguriert",
+          "success": "Erfolgreich",
+          "failed": "Fehlgeschlagen",
+          "authorization_failed": "Autorisierung fehlgeschlagen",
+          "quota_blocked": "Kontingent gesperrt"
+        }
+      },
+      "cardata_status": {
+        "name": "CarData-Status",
+        "state": {
+          "not_tested": "Nicht getestet",
+          "not_configured": "Nicht konfiguriert",
+          "success": "Erfolgreich",
+          "failed": "Fehlgeschlagen",
+          "authorization_failed": "Autorisierung fehlgeschlagen",
+          "quota_blocked": "Kontingent gesperrt"
+        }
+      },
+      "cardata_requests_today": {
+        "name": "CarData-Anfragen heute"
+      },
+      "token_refresh_status": {
+        "name": "Status der Token-Erneuerung",
+        "state": {
+          "not_tested": "Nicht getestet",
+          "success": "Erfolgreich",
+          "failed": "Fehlgeschlagen",
+          "reauth_required": "Erneute Anmeldung erforderlich"
+        }
       }
     },
     "binary_sensor": {
