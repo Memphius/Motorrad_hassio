@@ -36,6 +36,36 @@ subject to their respective rights and terms; no affiliation is implied.
 - During the test series, exactly one primary mapped motorcycle on the BMW account.
 - Home Assistant 2026.3+ for locally supplied brand images.
 
+
+## Display precision and integration branding
+
+The [0.1.9.8 public beta](https://github.com/Memphius/Motorrad_hassio/releases/tag/v0.1.9.8)
+includes the complete display-precision changes requested in [issue #1](https://github.com/Memphius/Motorrad_hassio/issues/1).
+The default development branch may still contain the earlier 0.1.9.7 implementation until the beta is merged.
+
+| Sensor group | Suggested display precision in 0.1.9.8 | Example |
+| --- | --- | --- |
+| Tyre pressure (all supported wheel positions) | 1 decimal in the same unit | 2.5 bar |
+| Odometer, Trip 1, total connected distance, remaining fuel/electric range, remaining service distance | 0 decimals | 1,234 km |
+
+Only presentation changes. The integration preserves the original measurements for history,
+templates and automations. Home Assistant may adjust precision when converting units.
+If an existing entity has a custom display-precision setting, open its entity settings
+and select the default precision to use the integration's suggestion again.
+Custom dashboards may format values independently.
+
+![Motorrad ConnectedRide project logo](custom_components/bmw_motorrad_connectedride/brand/logo.png#gh-light-mode-only)
+![Motorrad ConnectedRide project logo (dark theme)](custom_components/bmw_motorrad_connectedride/brand/dark_logo.png#gh-dark-mode-only)
+
+The integration includes its own motorcycle-themed artwork:
+[logo.png](custom_components/bmw_motorrad_connectedride/brand/logo.png),
+[dark_logo.png](custom_components/bmw_motorrad_connectedride/brand/dark_logo.png) and
+[icon.png](custom_components/bmw_motorrad_connectedride/brand/icon.png).
+These are independent project assets, not the official BMW logo. Home Assistant 2026.3+
+can load them directly from the integration's `brand/` directory.
+No separate brands-repository submission is needed for local images on those versions.
+See the [Home Assistant branding documentation](https://contributors.home-assistant.io/core/integrations/brands/).
+
 ## Installation (recommended: HACS)
 
 1. Sign in with your own BMW ID and verify that the motorcycle is linked to your account.
