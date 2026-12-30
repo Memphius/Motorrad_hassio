@@ -26,6 +26,10 @@ views:
           - type: gauge
             entity: sensor.example_fuel_level
             name: Fuel
+            severity:
+              green: 30
+              yellow: 15
+              red: 0
             min: 0
             max: 100
             needle: true
@@ -68,6 +72,10 @@ views:
             show_header_toggle: false
             entities:
               - sensor.example_data_source
+              - sensor.example_cloudsync_status
+              - sensor.example_cardata_status
+              - sensor.example_cardata_requests_today
+              - sensor.example_token_refresh_status
               - sensor.example_last_successful_api_request
               - sensor.example_cardata_timestamp
               - sensor.example_last_connected_time
@@ -81,5 +89,7 @@ views:
                 text: Read BMW cloud data again?
           - type: markdown
             content: >
-              Cloud readings can be delayed. Warnings are advisory only.
+              Cloud readings can be delayed. A successful API poll is not a new
+              motorcycle measurement. Check the source timestamp and freshness
+              in each telemetry entity. Warnings are advisory only.
               Check cold tyre pressures and the motorcycle display before riding.

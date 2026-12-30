@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import BMWMotorradApiClient, BMWMotorradApiError, BMWMotorradAuthError
 from .cardata import Profile
-from .freshness import merge, guard_odometer
+from .freshness import merge, guard_odometer, reference
 from .const import CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +38,32 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
         self._last_attempt = None
         self._odometer_high_water = entry.data.get("odometer_high_water_km")
         self.persist_odometer = None
+        self._last_odometer = None
+        self.source_status = {"cloudsync": "not_tested",
+                              "cardata": "not_tested" if self.profile and self.profile.container_id else "not_configured"}
+        self.source_http = {"cloudsync": None, "cardata": None}
+        self.source_attempt = {"cloudsync": None, "cardata": None}
+
+    def _record_source(self, source, status):
+        old = self.source_status[source]
+        self.source_status[source] = status
+        self.source_http[source] = self.client.poll_http_status[source]
+        self.source_attempt[source] = datetime.now(UTC)
+        if old != status:
+            _LOGGER.info("BMW %s source status=%s HTTP=%s", source, status, self.source_http[source])
+
+    def _retain_odometer(self, bike):
+        if self._last_odometer is None:
+            return
+        value, source, stamp, kind = self._last_odometer
+        if self._odometer_high_water != value:
+            return
+        bike.total_mileage_km = value
+        bike.odometer_retained = True
+        bike.odometer_cached_reference = stamp
+        bike.odometer_cached_kind = kind
+        if source:
+            bike.field_sources["total_mileage_km"] = source
 
     async def async_force_refresh(self):
         """Refresh BMW's cloud, not the motorcycle. Bound manual requests."""
@@ -53,26 +79,32 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
             if self.profile:
                 cloud = None
                 card = None
+                self.client.poll_http_status["cloudsync"] = None
                 try:
                     cloud = await self.client.async_get_cloudsync_bike(self.profile)
+                    self._record_source("cloudsync", "success")
                 except BMWMotorradAuthError:
+                    self._record_source("cloudsync", "authorization_failed")
                     raise
                 except BMWMotorradApiError:
-                    _LOGGER.debug("CloudSync unavailable")
+                    self._record_source("cloudsync", "failed")
                 # One ordinary CarData read per hour, even on manual refresh.
                 if self.profile.container_id and (self._cardata_attempt is None or
                         monotonic() - self._cardata_attempt >= 3600):
                     self._cardata_attempt = monotonic()
                     self._cardata_cache = None
+                    self.client.poll_http_status["cardata"] = None
                     try:
                         card = await self.client.async_get_cardata_bike(self.profile)
                         self._cardata_cache = card
+                        self._record_source("cardata", "success")
                     except BMWMotorradAuthError:
+                        self._record_source("cardata", "authorization_failed")
                         if cloud is None:
                             raise
                         _LOGGER.debug("CarData authorization unavailable; CloudSync remains available")
                     except BMWMotorradApiError:
-                        _LOGGER.debug("CarData unavailable")
+                        self._record_source("cardata", "quota_blocked" if self.client.usage()["quota_blocked"] else "failed")
                 elif cloud is not None:
                     card = self._cardata_cache
                 if cloud is None and card is None:
@@ -83,6 +115,13 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
                     self._odometer_high_water = high
                     if self.persist_odometer is not None:
                         self.persist_odometer(high)
+                if bike.total_mileage_km is not None:
+                    stamp, kind = reference(bike, "total_mileage_km")
+                    self._last_odometer = (bike.total_mileage_km,
+                                           bike.field_sources.get("total_mileage_km"), stamp, kind)
+                elif any(status in ("failed", "authorization_failed", "quota_blocked")
+                         for status in self.source_status.values()):
+                    self._retain_odometer(bike)
                 bikes = [bike]
             else:
                 bikes = await self.client.async_get_bikes()

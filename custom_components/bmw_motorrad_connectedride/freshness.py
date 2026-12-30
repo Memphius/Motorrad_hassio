@@ -27,6 +27,12 @@ def reference(bike: BikeData, key: str):
 
 def metadata(bike: BikeData, key: str, now=None) -> dict:
     source = bike.field_sources.get(key)
+    if key == "total_mileage_km" and bike.odometer_retained:
+        attrs = {"data_source": source or "unknown", "freshness": "stale",
+                 "timestamp_kind": bike.odometer_cached_kind, "retained": True}
+        if bike.odometer_cached_reference:
+            attrs["source_timestamp"] = bike.odometer_cached_reference.isoformat()
+        return attrs
     if source is None:
         return {}
     stamp, kind = reference(bike, key)

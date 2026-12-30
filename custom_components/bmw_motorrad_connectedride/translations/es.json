@@ -148,6 +148,40 @@
       },
       "location_timestamp": {
         "name": "Marca temporal de referencia de ubicación"
+      },
+      "cloudsync_status": {
+        "name": "Estado de CloudSync",
+        "state": {
+          "not_tested": "Sin probar",
+          "not_configured": "Sin configurar",
+          "success": "Correcto",
+          "failed": "Error",
+          "authorization_failed": "Error de autorización",
+          "quota_blocked": "Cuota bloqueada"
+        }
+      },
+      "cardata_status": {
+        "name": "Estado de CarData",
+        "state": {
+          "not_tested": "Sin probar",
+          "not_configured": "Sin configurar",
+          "success": "Correcto",
+          "failed": "Error",
+          "authorization_failed": "Error de autorización",
+          "quota_blocked": "Cuota bloqueada"
+        }
+      },
+      "cardata_requests_today": {
+        "name": "Solicitudes CarData de hoy"
+      },
+      "token_refresh_status": {
+        "name": "Estado de renovación del token",
+        "state": {
+          "not_tested": "Sin probar",
+          "success": "Correcto",
+          "failed": "Error",
+          "reauth_required": "Se requiere volver a autenticar"
+        }
       }
     },
     "binary_sensor": {

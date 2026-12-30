@@ -148,6 +148,40 @@
       },
       "location_timestamp": {
         "name": "Referentietijdstip locatie"
+      },
+      "cloudsync_status": {
+        "name": "CloudSync-status",
+        "state": {
+          "not_tested": "Niet getest",
+          "not_configured": "Niet geconfigureerd",
+          "success": "Geslaagd",
+          "failed": "Mislukt",
+          "authorization_failed": "Autorisatie mislukt",
+          "quota_blocked": "Quotum geblokkeerd"
+        }
+      },
+      "cardata_status": {
+        "name": "CarData-status",
+        "state": {
+          "not_tested": "Niet getest",
+          "not_configured": "Niet geconfigureerd",
+          "success": "Geslaagd",
+          "failed": "Mislukt",
+          "authorization_failed": "Autorisatie mislukt",
+          "quota_blocked": "Quotum geblokkeerd"
+        }
+      },
+      "cardata_requests_today": {
+        "name": "CarData-verzoeken vandaag"
+      },
+      "token_refresh_status": {
+        "name": "Tokenvernieuwingsstatus",
+        "state": {
+          "not_tested": "Niet getest",
+          "success": "Geslaagd",
+          "failed": "Mislukt",
+          "reauth_required": "Herauthenticatie vereist"
+        }
       }
     },
     "binary_sensor": {

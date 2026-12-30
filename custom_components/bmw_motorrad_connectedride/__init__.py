@@ -97,6 +97,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     else:
         raise ConfigEntryAuthFailed("No stored BMW token")
 
+    client.restore_usage(entry.data.get("cardata_usage", {}))
+
+    @callback
+    def persist_usage(usage: dict) -> None:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "cardata_usage": usage}
+        )
+
+    client.persist_usage = persist_usage
     coordinator = BMWMotorradCoordinator(hass, entry, client)
     @callback
     def persist_odometer(value: float) -> None:

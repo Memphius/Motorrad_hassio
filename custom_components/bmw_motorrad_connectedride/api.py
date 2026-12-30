@@ -147,9 +147,49 @@ class BMWMotorradApiClient:
         self._last_cardata_report: dict | None = None
         self._capabilities_attempt: float | None = None
         self._cardata_quota_day = None
+        self._counter_day = datetime.now(UTC).date()
+        self._counter_requests = 0
+        self.persist_usage = None
+        self.http_status = {"cardata": None, "cloudsync": None, "refresh": None}
+        self.poll_http_status = {"cardata": None, "cloudsync": None}
+        self.refresh_status = "not_tested"
+        self.last_refresh_success = None
         self._image_lock = asyncio.Lock()
         self._image_attempt = None
         self._vehicle_image = None
+
+    def restore_usage(self, data: dict) -> None:
+        """Restore only the current UTC day's local request count and 429 guard."""
+        if not isinstance(data, dict) or data.get("day") != datetime.now(UTC).date().isoformat():
+            return
+        count = data.get("requests")
+        if type(count) is int and count >= 0:
+            self._counter_requests = count
+        if data.get("quota_blocked") is True:
+            self._cardata_quota_day = self._counter_day
+
+    def usage(self) -> dict:
+        today = datetime.now(UTC).date()
+        if self._counter_day != today:
+            self._counter_day, self._counter_requests = today, 0
+        return {"day": today.isoformat(), "requests": self._counter_requests,
+                "quota_blocked": self._cardata_quota_day == today}
+
+    def _record_cardata_attempt(self) -> None:
+        if self.usage()["quota_blocked"]:
+            raise BMWMotorradApiError("CarData quota exhausted until UTC midnight")
+        self._counter_requests += 1
+        if self.persist_usage is not None:
+            self.persist_usage(self.usage())
+
+    def _record_response(self, source: str | None, status: int) -> None:
+        if source is None:
+            return
+        self.http_status[source] = status
+        if source == "cardata" and status == 429:
+            self._cardata_quota_day = datetime.now(UTC).date()
+            if self.persist_usage is not None:
+                self.persist_usage(self.usage())
 
     @property
     def token(self) -> TokenData | None:
@@ -169,7 +209,8 @@ class BMWMotorradApiClient:
 
     async def _request(
         self, method: str, url: str, *, payload: dict | None = None, bearer: str | None = None,
-        cardata: bool = False, params: dict | None = None, json_payload: dict | None = None
+        cardata: bool = False, params: dict | None = None, json_payload: dict | None = None,
+        poll_source: str | None = None
     ) -> tuple[int, Any]:
         headers = {"Accept": "application/json"}
         kwargs: dict[str, Any] = {}
@@ -190,14 +231,21 @@ class BMWMotorradApiClient:
             kwargs["data"] = payload
         if bearer is not None:
             headers["Authorization"] = f"Bearer {bearer}"
+        source = ("cardata" if cardata else "cloudsync" if url.startswith(cloudsync.HOST + "/")
+                  else "refresh" if payload and payload.get("grant_type") == "refresh_token" else None)
+        if cardata:
+            self._record_cardata_attempt()
+        if source:
+            self.http_status[source] = None
         try:
             async with self._session.request(
                 method, url, headers=headers, ssl=self._verify_ssl,
                 timeout=_TIMEOUT, allow_redirects=False, **kwargs,
             ) as resp:
                 status = resp.status
-                if cardata and status == 429:
-                    self._cardata_quota_day = datetime.now(UTC).date()
+                self._record_response(source, status)
+                if poll_source is not None:
+                    self.poll_http_status[poll_source] = status
                 try:
                     data = await resp.json(content_type=None)
                 except (ValueError, aiohttp.ContentTypeError):
@@ -259,21 +307,31 @@ class BMWMotorradApiClient:
         async with self._refresh_lock:
             previous = self._token
             if previous is None or not previous.refresh_token:
+                self.refresh_status = "reauth_required"
                 raise BMWMotorradAuthError("No refresh token available")
             # Another caller may already have renewed this token.
             if stale_token is not None and previous is not stale_token:
                 return previous
-            status, data = await self._request("POST", f"{self._auth_host}{TOKEN_ENDPOINT}", payload={
-                "client_id": self._client_id,
-                "refresh_token": previous.refresh_token,
-                "grant_type": "refresh_token",
-            })
-            token = TokenData.from_token_response(self._check_oauth(status, data), previous)
+            try:
+                status, data = await self._request("POST", f"{self._auth_host}{TOKEN_ENDPOINT}", payload={
+                    "client_id": self._client_id,
+                    "refresh_token": previous.refresh_token,
+                    "grant_type": "refresh_token",
+                })
+                token = TokenData.from_token_response(self._check_oauth(status, data), previous)
+            except BMWMotorradAuthError:
+                self.refresh_status = "reauth_required"
+                raise
+            except BMWMotorradApiError:
+                self.refresh_status = "failed"
+                raise
             self._token = token
             # Persist the new (possibly rotated) refresh token before the next
             # API call. A failed bike request must not lose a successful renewal.
             if self._token_updated is not None:
                 self._token_updated(token)
+            self.refresh_status = "success"
+            self.last_refresh_success = datetime.now(UTC)
             return token
 
     async def _ensure_token(self) -> TokenData:
@@ -306,12 +364,13 @@ class BMWMotorradApiClient:
         if self._auth_host != DEFAULT_AUTH_HOST:
             raise BMWMotorradApiError("CarData requires official authorization host")
         token = await self._ensure_token()
+        poll_source = "cardata" if path.endswith("/telematicData") else None
         status, data = await self._request("GET", _CARDATA_HOST + path, bearer=token.access_token,
-                                           cardata=True, params=params)
+                                           cardata=True, params=params, poll_source=poll_source)
         if status == 401:
             token = await self.async_refresh_token(stale_token=token)
             status, data = await self._request("GET", _CARDATA_HOST + path, bearer=token.access_token,
-                                               cardata=True, params=params)
+                                               cardata=True, params=params, poll_source=poll_source)
         if status == 401:
             raise BMWMotorradAuthError("CarData authorization rejected")
         if status != 200:
@@ -399,7 +458,11 @@ class BMWMotorradApiClient:
             raise BMWMotorradApiError("Unsupported CloudSync profile")
         token = await self._ensure_token()
         code, data = await self._request("GET", cloudsync.HOST + cloudsync.BIKES_PATH,
-                                         bearer=token.access_token, params={"limit": 200})
+                                         bearer=token.access_token, params={"limit": 200}, poll_source="cloudsync")
+        if code == 401:
+            token = await self.async_refresh_token(stale_token=token)
+            code, data = await self._request("GET", cloudsync.HOST + cloudsync.BIKES_PATH,
+                                             bearer=token.access_token, params={"limit": 200}, poll_source="cloudsync")
         if code != 200:
             raise BMWMotorradApiError(f"CloudSync read failed (HTTP {code})")
         items = cloudsync.records(data, ("items", "bikes"))
@@ -470,13 +533,14 @@ class BMWMotorradApiClient:
             raise BMWMotorradApiError("CarData quota exhausted until UTC midnight")
         headers = {"Authorization": f"Bearer {bearer}", "x-version": "v1",
                    "Accept": "image/png, image/jpeg, */*;q=0.1"}
+        self._record_cardata_attempt()
+        self.http_status["cardata"] = None
         try:
             async with self._session.request(
                 "GET", f"{_CARDATA_HOST}/customers/vehicles/{vin}/image",
                 headers=headers, ssl=True, timeout=_TIMEOUT, allow_redirects=False,
             ) as resp:
-                if resp.status == 429:
-                    self._cardata_quota_day = datetime.now(UTC).date()
+                self._record_response("cardata", resp.status)
                 if resp.status != 200:
                     return resp.status, "not_available", None
                 mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()

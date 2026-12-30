@@ -356,7 +356,7 @@ class SourceTests(TestCase):
             kw = {k.arg: k.value for k in call.keywords}
             if "key" in kw and "suggested_display_precision" in kw:
                 d[ast.literal_eval(kw["key"])] = ast.literal_eval(kw["suggested_display_precision"])
-        self.assertEqual(d, {"remaining_range": 0, "total_mileage": 0, "trip1": 0,
+        self.assertEqual(d, {"total_connected_distance":0, "remaining_range_electric":0, "remaining_range": 0, "total_mileage": 0, "trip1": 0,
                             "next_service_remaining_distance": 0, "tire_pressure_front": 1, "tire_pressure_rear": 1,
                             "tire_pressure_front_left":1,"tire_pressure_front_right":1,
                             "tire_pressure_rear_left":1,"tire_pressure_rear_right":1})
@@ -686,7 +686,7 @@ class LocalizationAndDiagnosticsTests(TestCase):
             keys=set()
             for call in (n for n in ast.walk(tree) if isinstance(n,ast.Call)):
                 kw={k.arg:k.value for k in call.keywords}
-                if "key" in kw and "value_fn" in kw:
+                if "key" in kw and "translation_key" in kw:
                     key=ast.literal_eval(kw["key"])
                     self.assertEqual(key,ast.literal_eval(kw["translation_key"]))
                     self.assertNotIn("name",kw)
@@ -977,6 +977,8 @@ class CapabilitiesTests(IsolatedAsyncioTestCase):
         c._session.request = Mock(return_value=Binary())
         status, kind = await c._probe_vehicle_image(self.profile().vin,"synthetic-access")
         self.assertEqual((status,kind),(200,"png_signature_confirmed"))
+        self.assertEqual(c.usage()["requests"],1)
+        self.assertIsNone(c.poll_http_status["cardata"])
         kw = c._session.request.call_args.kwargs
         self.assertFalse(kw["allow_redirects"])
         self.assertTrue(kw["ssl"])
@@ -1053,3 +1055,69 @@ class CapabilitiesTests(IsolatedAsyncioTestCase):
         self.assertEqual(r["tyre_details"]["rearRight"],{"tread":{"manufacturer":"text"}})
         self.assertNotIn("private",repr(r))
         self.assertEqual(summarize(None)["tyre_details"],{})
+
+class RuntimeDiagnosticsTests(IsolatedAsyncioTestCase):
+    async def test_daily_counter_and_quota_survive_restart(self):
+        c = CapabilitiesTests.make_client(self, (200, {}), (429, {}))
+        stored = []
+        c.persist_usage = stored.append
+        url = api._CARDATA_HOST + "/customers/containers"
+        await c._request("GET", url, cardata=True)
+        await c._request("GET", url, cardata=True)
+        self.assertEqual(stored[-1]["requests"], 2)
+        self.assertTrue(stored[-1]["quota_blocked"])
+        restarted = CapabilitiesTests.make_client(self)
+        restarted.restore_usage(stored[-1])
+        with self.assertRaises(api.BMWMotorradApiError):
+            await restarted._request("GET", url, cardata=True)
+        self.assertEqual(restarted.usage()["requests"], 2)
+        self.assertEqual(restarted._session.calls, [])
+        next_day = CapabilitiesTests.make_client(self, (200, {}))
+        next_day.restore_usage({**stored[-1], "day": (datetime.now(UTC).date()-timedelta(days=1)).isoformat()})
+        self.assertEqual(next_day.usage()["requests"], 0)
+        self.assertFalse(next_day.usage()["quota_blocked"])
+        await next_day._request("GET", url, cardata=True)
+        self.assertEqual(next_day.usage()["requests"], 1)
+
+    async def test_cloudsync_401_refresh_once(self):
+        p = api.cardata.Profile(CloudSyncProbeTests.VIN, "Test", "0M21", "private-container")
+        response = (200, {"items": [{"vin":p.vin, "fuelLevel":42}]})
+        c = CloudSyncProbeTests.make_client(self, (401, {}), (200, NEW), response)
+        await c.async_get_cloudsync_bike(p)
+        self.assertEqual(len(c._session.calls), 3)
+        self.assertEqual(c.refresh_status, "success")
+        self.assertEqual(c.http_status["refresh"], 200)
+        self.assertEqual(c.http_status["cloudsync"], 200)
+        self.assertIsNotNone(c.last_refresh_success)
+        self.assertEqual(c.usage()["requests"], 0)
+
+    async def test_refresh_failure_diagnostic(self):
+        c = client(Session((400, {})), expired=True)
+        with self.assertRaises(api.BMWMotorradAuthError):
+            await c.async_get_bikes()
+        self.assertEqual(c.refresh_status, "reauth_required")
+        self.assertEqual(c.http_status["refresh"],400)
+        self.assertIsNone(c.last_refresh_success)
+
+    async def test_odometer_retention_on_quota_and_timestamp_not_advanced(self):
+        f = importlib.import_module(PKG+".freshness")
+        p = api.cardata.Profile(CloudSyncProbeTests.VIN, "Test", "0M21", "private-container")
+        response = (200, {"items": [{"vin":p.vin, "fuelLevel":42,"totalMileage":10000000}]})
+        card = (200, {"telematicData":{api.cardata.DISTANCE:{"value":"11000","unit":"km","timestamp":"2026-01-01T10:00:00Z"}}})
+        c = CloudSyncProbeTests.make_client(self, response, card, response, (429, {}))
+        e = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
+        co = coordinator.BMWMotorradCoordinator(None,e,c)
+        first = (await co._async_update_data())[p.vin]
+        stamp = f.metadata(first,"total_mileage_km")["source_timestamp"]
+        co._cardata_attempt -= 3601
+        second = (await co._async_update_data())[p.vin]
+        self.assertEqual(second.total_mileage_km,11000)
+        self.assertTrue(second.odometer_regression)
+        self.assertTrue(second.odometer_retained)
+        meta=f.metadata(second,"total_mileage_km")
+        self.assertEqual(meta["freshness"],"stale")
+        self.assertEqual(meta["source_timestamp"],stamp)
+        self.assertIsNone(second.data_timestamp)
+        self.assertEqual(co.source_status, {"cloudsync":"success","cardata":"quota_blocked"})
+        self.assertEqual(co.source_http["cardata"],429)
+        self.assertEqual(c.usage()["requests"],2)
