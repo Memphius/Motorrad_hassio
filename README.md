@@ -5,7 +5,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 
-An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. 0.1.9.10 is the vehicle-selection test candidate based on 0.1.9.8; 0.2.0 is the planned first stable release.
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. 0.1.9.11 is an experimental follow-up to the 0.1.9.10 vehicle-selection candidate; 0.2.0 remains the planned first stable release.
 
 ## License and credits
 
@@ -27,6 +27,62 @@ integration directory so HACS installations retain them. Resized reference
 images are illustrative, not VIN-specific. The on-demand BMW vehicle image
 is not bundled or licensed by this project. BMW trademarks and data remain
 subject to their respective rights and terms; no affiliation is implied.
+
+## 0.1.9.11 beta — API protection and local journeys
+
+This independent implementation is inspired by the feature suggestions in
+[issue #6](https://github.com/Memphius/Motorrad_hassio/issues/6).
+The contributor has [granted MIT permission](https://github.com/Memphius/Motorrad_hassio/issues/6#issuecomment-8249910279) for original additions. Thanks to Matteo for the archive, pagination, request-budget and telemetry proposals and for volunteering to test. This beta uses an independently implemented, deliberately limited subset; the submitted ZIP itself is not redistributed.
+It builds on the vehicle selection fix in 0.1.9.10; do not install it as a stable update.
+
+- **CarData:** at most 40 counted attempts per UTC day per integration entry.
+  Optional images and runtime capability diagnostics share a budget of six attempts
+  and stop when the total reaches 30. A HTTP 429 blocks further CarData calls for
+  the UTC day. Counts include failed HTTP attempts and retries; a successful setup
+  transfers its count to runtime, and normal reloads/restarts restore the count.
+  These are local safety limits, not the BMW account quota: other clients/entries
+  and abandoned setup or reauth sessions are not covered by a shared account ledger.
+  The hourly polling minimum and five-minute manual-refresh cooldown remain in place.
+- **CloudSync:** at most eight pages of 200 records per collection, opaque cursor
+  parameters sent only to fixed BMW endpoints; incomplete/cyclic/unknown paging
+  fails closed rather than guessing. A 403/404 or server/transport failure backs off;
+  HTTP 429 pauses both resources and honors a valid Retry-After (capped at seven days).
+  Runtime cooldowns persist in the existing configuration entry. Bike requests can
+  refresh once for 401; optional journey requests never refresh solely for journeys.
+  The supported paging shapes are experimental and require live BMW validation.
+- **New diagnostic entities:** CarData local requests remaining, CarData valid fields
+  (last successful descriptor report, not a fresh measurement), and page counts and
+  retry times in CloudSync status attributes. Existing field validation, source
+  timestamps, odometer guard and entity identities remain.
+- **Local journey summaries (opt-in):** on the integration's **Configure** screen,
+  enable Local journey archive. Only after a successful exact-identity CloudSync
+  bike read, try a bounded read of completed recordedTracks at most every six hours.
+  Up to 500 most recent summaries matched by exact VIN, long hash or a unique
+  vehicle ID from the freshly verified bike record are saved per entry
+  in private Home Assistant storage, with no route points, addresses, titles, raw
+  API responses or tokens. The store includes hashed internal identifiers for
+  deduplication, the ending time, distance, elapsed time (end minus start, not
+  moving time), and optional explicitly named average/maximum speed and maximum engine RPM fields. Missing or invalid values stay unknown. Only a higher explicit revision
+  replaces a stored ride; missing or failed pages never delete previous rides.
+  Oldest summaries roll off after the 500-ride limit; this is not a permanent
+  full-fidelity archive.
+- **Offline reading:** archive sensors show count, last sync, last distance, elapsed
+  time, average/maximum speed and maximum engine RPM when available, even if a subsequent cloud poll fails.
+  Archive values are historical, not live motorcycle telemetry. In Developer Tools >
+  Actions, administrators can call `bmw_motorrad_connectedride.local_journeys`
+  with `page: 0` (25 summaries/page), optionally selecting the integration entry.
+  This reads local storage even when the entry cannot finish loading after a reboot;
+  no BMW call is made. Individual journey rows never appear as entity attributes.
+  Ordinary sensors may be unavailable until cloud connectivity recovers.
+- **Privacy:** enabling the archive is voluntary; disabling stops collection and hides
+  the read service for that entry, but retains stored data. To purge it, disable
+  first, wait for the reload and call `bmw_motorrad_connectedride.clear_journeys`
+  with the selected entry and explicit confirmation. Removing the integration entry
+  also removes its archive. HA backups may retain previous copies. Other HA users
+  with access to the device can see summary sensor values; the page service is
+  administrator-only. No external map or contributed dashboard is included.
+- **Validation:** offline synthetic regression tests only until authorized live
+  validation. No real ride history, GPS data or credentials are bundled.
 
 ## Requirements
 

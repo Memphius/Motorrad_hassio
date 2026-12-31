@@ -194,6 +194,36 @@
           "failed": "Error",
           "reauth_required": "Se requiere volver a autenticar"
         }
+      },
+      "cardata_budget_remaining": {
+        "name": "Solicitudes locales CarData restantes"
+      },
+      "cardata_fields_available": {
+        "name": "Campos CarData válidos"
+      },
+      "journey_archive_status": {
+        "name": "Estado del archivo de viajes"
+      },
+      "journey_count": {
+        "name": "Viajes archivados"
+      },
+      "journey_last_sync": {
+        "name": "Última sincronización de viajes"
+      },
+      "journey_last_distance": {
+        "name": "Distancia del último viaje"
+      },
+      "journey_last_elapsed": {
+        "name": "Tiempo transcurrido del último viaje"
+      },
+      "journey_last_max_speed": {
+        "name": "Velocidad máxima del último viaje"
+      },
+      "journey_last_avg_speed": {
+        "name": "Último viaje archivado velocidad media"
+      },
+      "journey_last_max_rpm": {
+        "name": "Último viaje archivado régimen máximo del motor"
       }
     },
     "binary_sensor": {
@@ -236,6 +266,16 @@
     "cardata_capabilities": {
       "name": "Diagnóstico de capacidades de CarData",
       "description": "Comprueba el contenedor existente, el diagnóstico de neumáticos y la imagen del vehículo con un máximo de tres lecturas. No registra datos sin procesar, identificadores ni tokens."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Archivo local de viajes",
+        "data": {
+          "journey_archive": "Guardar resúmenes locales (sin rutas ni GPS)"
+        }
+      }
     }
   }
 }

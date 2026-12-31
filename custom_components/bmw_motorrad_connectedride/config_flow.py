@@ -8,6 +8,7 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_CLIENT_ID
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -23,7 +24,7 @@ from .api import (
     DeviceCodeData,
 )
 from .const import (
-    CONF_API_HOST, CONF_AUTH_HOST, CONF_COUNTRY, CONF_POLL_INTERVAL, CONF_VERIFY_SSL,
+    CONF_API_HOST, CONF_AUTH_HOST, CONF_COUNTRY, CONF_POLL_INTERVAL, CONF_VERIFY_SSL, CONF_JOURNEY_ARCHIVE,
     DEFAULT_API_HOST, DEFAULT_AUTH_HOST, DEFAULT_COUNTRY, DEFAULT_POLL_INTERVAL, DOMAIN,
 )
 
@@ -49,6 +50,11 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._profile = None
         self._vehicle_choices: tuple[str, ...] = ()
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return BMWMotorradOptionsFlow()
+
     async def _start_authorization(self, data: dict[str, Any]) -> None:
         client = BMWMotorradApiClient(
             async_get_clientsession(self.hass),
@@ -58,6 +64,8 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             country=data[CONF_COUNTRY],
             verify_ssl=data[CONF_VERIFY_SSL],
         )
+        if self._reauth_entry is not None:
+            client.restore_usage(self._reauth_entry.data.get("cardata_usage", {}))
         code = await client.async_request_device_code()
         self._client = client
         self._code = code
@@ -310,7 +318,18 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "coolant_temperature","energy_level","remaining_range_electric_km","data_timestamp",
                 "tire_pressure_front_left_bar","tire_pressure_front_right_bar","tire_pressure_rear_left_bar","tire_pressure_rear_right_bar")
                 if getattr(bike, key) is not None) or "none")
-        updates = {"token": client.token.as_storage_dict(), "cardata_profile": profile.storage()}
+        updates = {"token": client.token.as_storage_dict(), "cardata_profile": profile.storage(),
+                   "cardata_usage": client.usage()}
         if self._reauth_entry is not None:
             return self.async_update_reload_and_abort(self._reauth_entry, data_updates=updates)
         return self.async_create_entry(title="BMW Motorrad ConnectedRide", data={**self._user_input, **updates})
+
+
+class BMWMotorradOptionsFlow(config_entries.OptionsFlow):
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(title="", data={**self.config_entry.options, **user_input})
+        return self.async_show_form(step_id="init", data_schema=vol.Schema({
+            vol.Required(CONF_JOURNEY_ARCHIVE,
+                         default=self.config_entry.options.get(CONF_JOURNEY_ARCHIVE, False)): bool,
+        }))

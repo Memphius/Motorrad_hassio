@@ -4,6 +4,7 @@ import asyncio
 import base64
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 import hashlib
 from io import BytesIO
 import logging
@@ -24,6 +25,13 @@ _TIMEOUT = aiohttp.ClientTimeout(total=30)
 _CARDATA_HOST = "https://api-cardata.bmwgroup.com"
 _TEST_CONTAINER_NAME = "Home Assistant Motorrad Test"
 _TEST_DESCRIPTOR = "vehicle.vehicle.travelledDistance"
+# Conservative local safety policy, not BMW's account-wide entitlement.
+_CARDATA_DAILY_LIMIT = 40
+_CARDATA_OPTIONAL_LIMIT = 6
+_CLOUD_PAGE_LIMIT = 8
+_CLOUD_PAGE_SIZE = 200
+_CLOUD_PATHS = (cloudsync.BIKES_PATH, cloudsync.TRACKS_PATH)
+
 
 
 class BMWMotorradApiError(Exception):
@@ -162,9 +170,16 @@ class BMWMotorradApiClient:
         self._refresh_lock = asyncio.Lock()
         self._last_cardata_report: dict | None = None
         self._capabilities_attempt: float | None = None
+        self._cloud_probe_attempt: float | None = None
         self._cardata_quota_day = None
         self._counter_day = datetime.now(UTC).date()
         self._counter_requests = 0
+        self._counter_optional = 0
+        self._cloud_retry_at: dict[str, datetime] = {}
+        self.cloud_pages: dict[str, int] = {}
+        self._verified_journey_ids: dict[str, str] = {}
+        self.persist_cloud_backoff = None
+        self._cloud_locks = {path: asyncio.Lock() for path in _CLOUD_PATHS}
         self.persist_usage = None
         self.http_status = {"cardata": None, "cloudsync": None, "refresh": None}
         self.poll_http_status = {"cardata": None, "cloudsync": None}
@@ -181,20 +196,33 @@ class BMWMotorradApiClient:
         count = data.get("requests")
         if type(count) is int and count >= 0:
             self._counter_requests = count
+        optional = data.get("optional_requests")
+        if type(optional) is int and 0 <= optional <= self._counter_requests:
+            self._counter_optional = optional
         if data.get("quota_blocked") is True:
             self._cardata_quota_day = self._counter_day
 
     def usage(self) -> dict:
         today = datetime.now(UTC).date()
         if self._counter_day != today:
-            self._counter_day, self._counter_requests = today, 0
+            self._counter_day, self._counter_requests, self._counter_optional = today, 0, 0
+        blocked = self._cardata_quota_day == today
         return {"day": today.isoformat(), "requests": self._counter_requests,
-                "quota_blocked": self._cardata_quota_day == today}
+                "optional_requests": self._counter_optional,
+                "quota_blocked": blocked,
+                "local_limit": _CARDATA_DAILY_LIMIT,
+                "remaining": 0 if blocked else max(0, _CARDATA_DAILY_LIMIT - self._counter_requests),
+                "optional_remaining": 0 if blocked else max(0, min(_CARDATA_OPTIONAL_LIMIT - self._counter_optional,
+                                                   30 - self._counter_requests))}
 
-    def _record_cardata_attempt(self) -> None:
-        if self.usage()["quota_blocked"]:
-            raise BMWMotorradApiError("CarData quota exhausted until UTC midnight")
+    def _record_cardata_attempt(self, *, optional=False) -> None:
+        usage = self.usage()
+        if usage["quota_blocked"] or not usage["remaining"]:
+            raise BMWMotorradApiError("CarData local quota exhausted until UTC midnight")
+        if optional and not usage["optional_remaining"]:
+            raise BMWMotorradApiError("CarData optional request budget exhausted")
         self._counter_requests += 1
+        self._counter_optional += int(optional)
         if self.persist_usage is not None:
             self.persist_usage(self.usage())
 
@@ -206,6 +234,40 @@ class BMWMotorradApiClient:
             self._cardata_quota_day = datetime.now(UTC).date()
             if self.persist_usage is not None:
                 self.persist_usage(self.usage())
+
+    def cloud_backoff(self) -> dict[str, str]:
+        now = datetime.now(UTC)
+        return {path: stamp.isoformat() for path, stamp in self._cloud_retry_at.items() if stamp > now}
+
+    def restore_cloud_backoff(self, data) -> None:
+        if not isinstance(data, dict):
+            return
+        now = datetime.now(UTC)
+        for path in _CLOUD_PATHS:
+            try:
+                stamp = datetime.fromisoformat(data[path])
+                if now < stamp <= now + timedelta(days=7):
+                    self._cloud_retry_at[path] = stamp
+            except (KeyError, ValueError, TypeError):
+                continue
+
+    def _pause_cloud(self, path: str, delay: int, retry_after=None) -> None:
+        now = datetime.now(UTC)
+        if isinstance(retry_after, str):
+            try:
+                if retry_after.isdecimal() and len(retry_after) <= 10:
+                    delay = max(delay, int(retry_after))
+                else:
+                    date = parsedate_to_datetime(retry_after)
+                    if date.tzinfo is not None:
+                        delay = max(delay, int((date - now).total_seconds()))
+            except (ValueError, TypeError, OverflowError):
+                pass
+        until = now + timedelta(seconds=min(delay, 7 * 86400))
+        for target in _CLOUD_PATHS if path == "*" else (path,):
+            self._cloud_retry_at[target] = max(until, self._cloud_retry_at.get(target, now))
+        if self.persist_cloud_backoff:
+            self.persist_cloud_backoff(self.cloud_backoff())
 
     @property
     def token(self) -> TokenData | None:
@@ -226,7 +288,7 @@ class BMWMotorradApiClient:
     async def _request(
         self, method: str, url: str, *, payload: dict | None = None, bearer: str | None = None,
         cardata: bool = False, params: dict | None = None, json_payload: dict | None = None,
-        poll_source: str | None = None
+        poll_source: str | None = None, optional: bool = False
     ) -> tuple[int, Any]:
         headers = {"Accept": "application/json"}
         kwargs: dict[str, Any] = {}
@@ -249,8 +311,11 @@ class BMWMotorradApiClient:
             headers["Authorization"] = f"Bearer {bearer}"
         source = ("cardata" if cardata else "cloudsync" if url.startswith(cloudsync.HOST + "/")
                   else "refresh" if payload and payload.get("grant_type") == "refresh_token" else None)
+        cloud_path = url.removeprefix(cloudsync.HOST) if source == "cloudsync" else None
+        if cloud_path in _CLOUD_PATHS and cloud_path in self.cloud_backoff():
+            raise BMWMotorradApiError("CloudSync temporarily paused")
         if cardata:
-            self._record_cardata_attempt()
+            self._record_cardata_attempt(optional=optional)
         if source:
             self.http_status[source] = None
         try:
@@ -260,6 +325,11 @@ class BMWMotorradApiClient:
             ) as resp:
                 status = resp.status
                 self._record_response(source, status)
+                if cloud_path in _CLOUD_PATHS:
+                    delay = {403: 3600, 404: 3600, 429: 3600}.get(status, 900 if status >= 500 else 0)
+                    if delay:
+                        self._pause_cloud("*" if status == 429 else cloud_path, delay,
+                                          getattr(resp, "headers", {}).get("Retry-After"))
                 if poll_source is not None:
                     self.poll_http_status[poll_source] = status
                 try:
@@ -272,6 +342,8 @@ class BMWMotorradApiClient:
                 _LOGGER.debug("BMW API %s status=%s", method, status)
                 return status, data
         except (aiohttp.ClientError, asyncio.TimeoutError):
+            if cloud_path in _CLOUD_PATHS:
+                self._pause_cloud(cloud_path, 900)
             raise BMWMotorradApiError("BMW connection failed or timed out") from None
 
     @staticmethod
@@ -475,20 +547,75 @@ class BMWMotorradApiClient:
             self._last_cardata_report = report
         return bike
 
+    async def _cloud_collection(self, path: str, keys: tuple[str, ...], *, renew: bool) -> list[dict]:
+        """Limit the total duration, not just individual requests."""
+        if path not in _CLOUD_PATHS:
+            raise BMWMotorradApiError("Unsupported CloudSync resource")
+        try:
+            async with asyncio.timeout(60):
+                async with self._cloud_locks[path]:
+                    return await self._cloud_pages(path, keys, renew=renew)
+        except TimeoutError:
+            self._pause_cloud(path, 900)
+            raise BMWMotorradApiError("CloudSync collection timed out") from None
+
+    async def _cloud_pages(self, path, keys, *, renew):
+        """Only fixed endpoints and opaque cursor parameters; never follow URLs."""
+        if path in self.cloud_backoff():
+            raise BMWMotorradApiError("CloudSync temporarily paused")
+        self.cloud_pages[path] = 0
+        token = await self._ensure_token() if renew else self._token
+        if token is None or token.expires_at <= datetime.now(UTC):
+            raise BMWMotorradApiError("No current CloudSync token")
+        params = {"limit": _CLOUD_PAGE_SIZE}
+        seen = set()
+        records = []
+        retried = False
+        for _ in range(_CLOUD_PAGE_LIMIT):
+            code, payload = await self._request("GET", cloudsync.HOST + path,
+                bearer=token.access_token, params=params,
+                poll_source="cloudsync" if path == cloudsync.BIKES_PATH else None)
+            if code == 401 and renew and not retried:
+                retried = True
+                token = await self.async_refresh_token(stale_token=token)
+                code, payload = await self._request("GET", cloudsync.HOST + path,
+                    bearer=token.access_token, params=params,
+                    poll_source="cloudsync" if path == cloudsync.BIKES_PATH else None)
+            if code != 200:
+                if code == 401:
+                    self._pause_cloud(path, 900)
+                raise BMWMotorradApiError(f"CloudSync read failed (HTTP {code})")
+            try:
+                page, cursor = cloudsync.collection_page(payload, keys, _CLOUD_PAGE_SIZE)
+            except ValueError:
+                self._pause_cloud(path, 900)
+                raise BMWMotorradApiError("CloudSync pagination not confirmed") from None
+            self.cloud_pages[path] += 1
+            records.extend(page)
+            if cursor is None:
+                return records
+            name, value = cursor
+            if value in seen:
+                break
+            seen.add(value)
+            params = {"limit": _CLOUD_PAGE_SIZE, name: value}
+        self._pause_cloud(path, 900)
+        raise BMWMotorradApiError("CloudSync pagination limit or repeated cursor")
+
+    async def async_get_cloudsync_journeys(self, profile: cardata.Profile):
+        if self._auth_host != DEFAULT_AUTH_HOST or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
+            raise BMWMotorradApiError("Unsupported CloudSync profile")
+        from .journeys import parse_journeys
+        records = await self._cloud_collection(cloudsync.TRACKS_PATH,
+            ("items", "recordedTracks", "recordedtracks"), renew=False)
+        return parse_journeys(records, profile.vin, self._verified_journey_ids.get(profile.vin))
+
     async def async_get_cloudsync_bike(self, profile: cardata.Profile) -> BikeData:
         """Read the authorized bike only. No raw fields or location in logs."""
         if self._auth_host != DEFAULT_AUTH_HOST or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
             raise BMWMotorradApiError("Unsupported CloudSync profile")
-        token = await self._ensure_token()
-        code, data = await self._request("GET", cloudsync.HOST + cloudsync.BIKES_PATH,
-                                         bearer=token.access_token, params={"limit": 200}, poll_source="cloudsync")
-        if code == 401:
-            token = await self.async_refresh_token(stale_token=token)
-            code, data = await self._request("GET", cloudsync.HOST + cloudsync.BIKES_PATH,
-                                             bearer=token.access_token, params={"limit": 200}, poll_source="cloudsync")
-        if code != 200:
-            raise BMWMotorradApiError(f"CloudSync read failed (HTTP {code})")
-        items = cloudsync.records(data, ("items", "bikes"))
+        self._verified_journey_ids.pop(profile.vin, None)
+        items = await self._cloud_collection(cloudsync.BIKES_PATH, ("items", "bikes"), renew=True)
         matched = [item for item in (items or []) if cloudsync.matches(item, profile.vin)]
         if len(matched) != 1:
             raise BMWMotorradApiError("CloudSync bike identity not confirmed")
@@ -497,6 +624,13 @@ class BMWMotorradApiClient:
                                            bike.remaining_range_km, bike.remaining_range_electric_km,
                                            bike.tire_pressure_front_bar, bike.tire_pressure_rear_bar)):
             raise BMWMotorradApiError("CloudSync returned no usable bike status")
+        # A non-VIN vehicleId can identify rides only after a unique bike
+        # match across the complete collection, and must not be shared by rows.
+        identity = matched[0].get("vehicleId")
+        if (isinstance(identity, str) and 1 <= len(identity) <= 128
+                and all(c.isascii() and (c.isalnum() or c in "-_") for c in identity)
+                and sum(row.get("vehicleId") == identity for row in items) == 1):
+            self._verified_journey_ids[profile.vin] = identity
         return bike
 
     async def async_probe_cloudsync(self, profile: cardata.Profile) -> dict:
@@ -506,6 +640,10 @@ class BMWMotorradApiClient:
         if self._auth_host != DEFAULT_AUTH_HOST or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", profile.vin):
             report["result"] = "unsupported_profile"
             return report
+        if self._cloud_probe_attempt is not None and monotonic() - self._cloud_probe_attempt < 900:
+            report["result"] = "cooldown"
+            return report
+        self._cloud_probe_attempt = monotonic()
         try:
             # Do not refresh solely for this experimental source, or send an expired token.
             token = self._token
@@ -556,7 +694,7 @@ class BMWMotorradApiClient:
             raise BMWMotorradApiError("CarData quota exhausted until UTC midnight")
         headers = {"Authorization": f"Bearer {bearer}", "x-version": "v1",
                    "Accept": "image/png, image/jpeg, */*;q=0.1"}
-        self._record_cardata_attempt()
+        self._record_cardata_attempt(optional=True)
         self.http_status["cardata"] = None
         try:
             async with self._session.request(
@@ -661,7 +799,7 @@ class BMWMotorradApiClient:
         try:
             report["requests"] += 1
             status, data = await self._request("GET", _CARDATA_HOST + f"/customers/containers/{profile.container_id}",
-                                               cardata=True, bearer=token.access_token)
+                                               cardata=True, bearer=token.access_token, optional=True)
             report["container_http"] = status
             if status != 200:
                 report["container_error"] = error_code(data)
@@ -681,7 +819,7 @@ class BMWMotorradApiClient:
 
             report["requests"] += 1
             status, data = await self._request("GET", _CARDATA_HOST + f"/customers/vehicles/{profile.vin}/smartMaintenanceTyreDiagnosis",
-                                               cardata=True, bearer=token.access_token)
+                                               cardata=True, bearer=token.access_token, optional=True)
             report["tyre_http"] = status
             if status != 200:
                 report["tyre_error"] = error_code(data)

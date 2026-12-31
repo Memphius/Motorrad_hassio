@@ -27,3 +27,5 @@ SCOPES = [
     "openid",
     "cardata:api:read",
 ]
+
+CONF_JOURNEY_ARCHIVE = "journey_archive"

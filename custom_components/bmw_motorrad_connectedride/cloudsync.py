@@ -40,9 +40,15 @@ def records(data: Any, keys: tuple[str, ...]) -> list[dict] | None:
 
 def matches(item: dict, vin: str) -> bool:
     # Match the exact long VIN or a SHA-256 of that VIN; never infer identity from model/name.
-    if item.get("vin") == vin:
-        return True
     digest = hashlib.sha256(vin.encode("ascii")).hexdigest()
+    plain = item.get("vin")
+    long_hash = item.get("hashedLongVin")
+    if plain not in (None, "", vin, vin[-7:]):
+        return False
+    if long_hash not in (None, "") and (not isinstance(long_hash, str) or long_hash.lower() != digest):
+        return False
+    if plain == vin:
+        return True
     return any(isinstance(item.get(k), str) and item[k].lower() == digest
                for k in ("vehicleId", "hashedLongVin"))
 
@@ -130,3 +136,35 @@ def parse(profile, item: dict):
     if bike.latitude is not None and bike.longitude is not None:
         bike.field_sources["location"] = "CloudSync"
     return bike
+
+
+def collection_page(payload, keys, limit):
+    """Recognize only explicit pagination metadata; ignore arbitrary next URLs."""
+    root = payload if isinstance(payload, dict) else {}
+    inner = root.get("bmcUserBikes", root)
+    meta = dict(root)
+    if isinstance(inner, dict):
+        meta.update(inner)
+    if isinstance(payload, list):
+        collection = payload
+    elif isinstance(inner, list):
+        collection = inner
+    else:
+        collection = next((inner[k] for k in keys if isinstance(inner.get(k), list)), None) if isinstance(inner, dict) else None
+    if not isinstance(collection, list) or len(collection) > limit or any(not isinstance(row, dict) for row in collection):
+        raise ValueError("Invalid collection")
+    if "hasMore" in meta and type(meta["hasMore"]) is not bool:
+        raise ValueError("Invalid pagination flag")
+    cursors = [(name, meta.get(name)) for name in ("nextToken", "nextCursor") if meta.get(name) not in (None, "")]
+    if len(cursors) > 1 or meta.get("next"):
+        raise ValueError("Unsupported pagination")
+    if cursors:
+        name, value = cursors[0]
+        if not isinstance(value, str) or not 1 <= len(value) <= 1024 or any(ord(c) < 32 for c in value) or meta.get("hasMore") is False:
+            raise ValueError("Invalid cursor")
+        cursor = ("nextToken" if name == "nextToken" else "cursor", value)
+    else:
+        if meta.get("hasMore") not in (None, False) or (len(collection) == limit and meta.get("hasMore") is not False and not any(k in meta for k in ("nextToken", "nextCursor"))):
+            raise ValueError("Incomplete collection")
+        cursor = None
+    return [row for row in collection if not row.get("_deleted")], cursor

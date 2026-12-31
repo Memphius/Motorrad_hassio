@@ -72,15 +72,15 @@ class Flow:
 
 # Narrow interface doubles, not an installed HA Core.
 ha = module("homeassistant")
-ha.config_entries = module("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=Flow)
-module("homeassistant.core", HomeAssistant=object, callback=lambda fn: fn)
+ha.config_entries = module("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=Flow, OptionsFlow=Flow)
+module("homeassistant.core", HomeAssistant=object, callback=lambda fn: fn, SupportsResponse=types.SimpleNamespace(ONLY="only"))
 module("homeassistant.const", CONF_CLIENT_ID="client_id")
-module("homeassistant.exceptions", ConfigEntryAuthFailed=AuthFailed, ConfigEntryNotReady=UpdateFailed)
+module("homeassistant.exceptions", ConfigEntryAuthFailed=AuthFailed, ConfigEntryNotReady=UpdateFailed, HomeAssistantError=RuntimeError)
 module("homeassistant.helpers")
 module("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: hass.session)
 module("homeassistant.helpers.update_coordinator", DataUpdateCoordinator=Coordinator, UpdateFailed=UpdateFailed)
 module("homeassistant.data_entry_flow", FlowResult=dict)
-module("voluptuous", Schema=lambda x: x, Required=lambda x, **kw: x, All=lambda *x: x, Range=lambda **kw: kw, In=lambda choices: choices)
+module("voluptuous", Schema=lambda x: x, Optional=lambda x, **kw: x, Required=lambda x, **kw: x, All=lambda *x: x, Range=lambda **kw: kw, In=lambda choices: choices)
 
 PKG = "custom_components.bmw_motorrad_connectedride"
 integration = importlib.import_module(PKG)
@@ -1281,3 +1281,273 @@ class RuntimeDiagnosticsTests(IsolatedAsyncioTestCase):
         self.assertEqual(co.source_status, {"cloudsync":"success","cardata":"quota_blocked"})
         self.assertEqual(co.source_http["cardata"],429)
         self.assertEqual(c.usage()["requests"],2)
+
+
+class Beta011Tests(IsolatedAsyncioTestCase):
+    VIN = CloudSyncProbeTests.VIN
+    make_client = CloudSyncProbeTests.make_client
+    profile = CloudSyncProbeTests.profile
+
+    async def test_daily_budget_counts_failed_attempts_and_survives_reload(self):
+        c = self.make_client((200, {}), (200, {}))
+        c.restore_usage({"day": datetime.now(UTC).date().isoformat(), "requests": 39})
+        snapshots = []
+        c.persist_usage = snapshots.append
+        await c._request("GET", api._CARDATA_HOST + "/customers/containers", cardata=True)
+        self.assertEqual(c.usage()["remaining"], 0)
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c._request("GET", api._CARDATA_HOST + "/customers/containers", cardata=True)
+        self.assertEqual(len(c._session.calls), 1)
+        restarted = self.make_client()
+        restarted.restore_usage(snapshots[-1])
+        self.assertEqual(restarted.usage()["remaining"], 0)
+
+    async def test_optional_budget_preserves_ordinary_reads(self):
+        c = self.make_client((200, {}), (200, {}))
+        c.restore_usage({"day": datetime.now(UTC).date().isoformat(), "requests": 29, "optional_requests": 5})
+        url = api._CARDATA_HOST + "/customers/containers"
+        await c._request("GET", url, cardata=True, optional=True)
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c._request("GET", url, cardata=True, optional=True)
+        await c._request("GET", url, cardata=True)
+        self.assertEqual(c.usage()["optional_requests"], 6)
+        self.assertEqual(c.usage()["requests"], 31)
+
+    async def test_pagination_requires_exact_identity_across_pages(self):
+        c = self.make_client((200, {"items": [{"vin":"other"}], "nextToken":"opaque"}),
+                             (200, {"items": [{"vin":self.VIN,"fuelLevel":42}], "hasMore":False}))
+        b = await c.async_get_cloudsync_bike(self.profile())
+        self.assertEqual(b.fuel_level,42)
+        self.assertEqual(c._session.calls[1][2]["params"], {"limit":200,"nextToken":"opaque"})
+        self.assertEqual(c.cloud_pages[api.cloudsync.BIKES_PATH],2)
+        self.assertTrue(all(call[1] == api.cloudsync.HOST + api.cloudsync.BIKES_PATH for call in c._session.calls))
+
+    async def test_pagination_rejects_duplicate_vehicle_across_pages(self):
+        one = {"vin":self.VIN,"fuelLevel":42}
+        c = self.make_client((200, {"items":[one], "nextCursor":"opaque"}),
+                             (200, {"items":[one]}))
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c.async_get_cloudsync_bike(self.profile())
+
+    async def test_cycle_and_unrecognized_next_url_stop(self):
+        for page in ({"items": [],"nextToken":"opaque"}, {"items": [],"next":"https://example.invalid"}):
+            c = self.make_client((200,page),(200,page))
+            with self.assertRaises(api.BMWMotorradApiError):
+                await c.async_get_cloudsync_bike(self.profile())
+            self.assertLessEqual(len(c._session.calls),2)
+            self.assertIn(api.cloudsync.BIKES_PATH,c.cloud_backoff())
+
+    async def test_pagination_cap_and_unconfirmed_full_page(self):
+        rows = [(200, {"items": [], "nextToken":f"cursor-{i}"}) for i in range(10)]
+        c = self.make_client(*rows)
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c.async_get_cloudsync_bike(self.profile())
+        self.assertEqual(len(c._session.calls), api._CLOUD_PAGE_LIMIT)
+        with self.assertRaises(ValueError):
+            api.cloudsync.collection_page([{}]*200,("items",),200)
+
+    async def test_backoff_persisted_and_blocks_both_cloud_resources(self):
+        c = self.make_client((429,{}))
+        saved = []
+        c.persist_cloud_backoff = saved.append
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c.async_get_cloudsync_bike(self.profile())
+        self.assertEqual(set(saved[-1]), {api.cloudsync.BIKES_PATH,api.cloudsync.TRACKS_PATH})
+        restarted = self.make_client()
+        restarted.restore_cloud_backoff(saved[-1])
+        with self.assertRaises(api.BMWMotorradApiError):
+            await restarted.async_get_cloudsync_journeys(self.profile())
+        self.assertEqual(restarted._session.calls,[])
+
+    async def test_retry_after_numeric_and_http_date(self):
+        from email.utils import format_datetime
+        c = self.make_client()
+        path = api.cloudsync.BIKES_PATH
+        c._pause_cloud(path, 60, "7200")
+        self.assertGreater((c._cloud_retry_at[path]-datetime.now(UTC)).total_seconds(),7190)
+        c._pause_cloud(path, 60, format_datetime(datetime.now(UTC)+timedelta(hours=3),usegmt=True))
+        self.assertGreater((c._cloud_retry_at[path]-datetime.now(UTC)).total_seconds(),10790)
+
+    async def test_journey_401_does_not_refresh(self):
+        c = self.make_client((401,{}))
+        with self.assertRaises(api.BMWMotorradApiError):
+            await c.async_get_cloudsync_journeys(self.profile())
+        self.assertEqual(len(c._session.calls),1)
+        self.assertEqual(c._session.calls[0][0],"GET")
+
+    def ride(self, **kw):
+        return {"bikeId":self.VIN,"itemId":"synthetic-ride","_version":1,
+                "startTimestamp":1700000000000,"endTimestamp":1700003600000,
+                "rideDistance":42000,"speedMaxKmh":80,"startLat":51,"endLon":4,
+                "title":"private-title",**kw}
+
+    def test_journey_filter_and_no_sensitive_data(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import parse_journeys
+        rows = parse_journeys([self.ride(), self.ride(bikeId="some-other-bike"),
+                               self.ride(itemId="incomplete",recording=True)],self.VIN)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0].distance_km,42)
+        self.assertEqual(rows[0].elapsed_seconds,3600)
+        self.assertNotIn("private-title",repr(rows))
+        self.assertNotIn(self.VIN,repr(rows))
+
+    async def test_archive_survives_restart_and_keeps_old_on_empty_or_failed_save(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import JourneyArchive, parse_journeys
+        store = types.SimpleNamespace(async_load=AsyncMock(return_value=None),async_save=AsyncMock())
+        a = JourneyArchive(store,self.VIN)
+        await a.load()
+        await a.merge(parse_journeys([self.ride()],self.VIN))
+        await a.merge([])
+        snapshot = store.async_save.call_args.args[0]
+        self.assertEqual(len(snapshot["rides"]),1)
+        self.assertNotIn(self.VIN,str(snapshot))
+        store.async_load.return_value = snapshot
+        restarted = JourneyArchive(store,self.VIN)
+        await restarted.load()
+        self.assertEqual(restarted.page(0)["rides"][0]["distance_km"],42)
+        store.async_save.side_effect = OSError("synthetic storage failure")
+        with self.assertRaises(OSError):
+            await restarted.merge(parse_journeys([self.ride(_version=2,rideDistance=50000)],self.VIN))
+        self.assertEqual(restarted.page(0)["rides"][0]["distance_km"],42)
+        other = JourneyArchive(store,"OTHER")
+        with self.assertRaises(ValueError):
+            await other.load()
+
+    async def test_archive_dedup_and_older_revision(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import JourneyArchive, parse_journeys
+        store = types.SimpleNamespace(async_load=AsyncMock(return_value=None),async_save=AsyncMock())
+        a = JourneyArchive(store,self.VIN)
+        await a.load()
+        await a.merge(parse_journeys([self.ride(_version=2,rideDistance=50000)],self.VIN))
+        await a.merge(parse_journeys([self.ride()],self.VIN))
+        self.assertEqual(a.page(0)["count"],1)
+        self.assertEqual(a.page(0)["rides"][0]["distance_km"],50)
+
+    async def test_disabled_archive_does_not_read_tracks(self):
+        p = self.profile()
+        c = self.make_client((200, {"items":[{"vin":p.vin,"fuelLevel":42}]}),
+                             (200, {"telematicData":{}}))
+        entry = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
+        co = coordinator.BMWMotorradCoordinator(None,entry,c)
+        await co._async_update_data()
+        self.assertEqual(len(c._session.calls),2)
+        self.assertFalse(any(api.cloudsync.TRACKS_PATH in url for _,url,_ in c._session.calls))
+
+    async def test_dedicated_archive_sync_is_bounded_and_keeps_old_when_cloud_fails(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import JourneyArchive, parse_journeys
+        p = self.profile()
+        e = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
+        c = self.make_client()
+        co = coordinator.BMWMotorradCoordinator(None,e,c)
+        store = types.SimpleNamespace(async_load=AsyncMock(return_value=None),async_save=AsyncMock())
+        a = JourneyArchive(store,self.VIN)
+        await a.load()
+        co.archive = a
+        c.async_get_cloudsync_journeys = AsyncMock(return_value=parse_journeys([self.ride()],self.VIN))
+        await co._sync_journeys()
+        await co._sync_journeys()
+        c.async_get_cloudsync_journeys.assert_awaited_once()
+        self.assertEqual(a.page(0)["count"],1)
+        co._journey_attempt -= 6*3600+1
+        a.synced_at -= timedelta(hours=7)
+        c.async_get_cloudsync_journeys.side_effect = api.BMWMotorradApiError("synthetic 503")
+        await co._sync_journeys()
+        self.assertEqual(co.archive_status,"offline")
+        self.assertEqual(a.page(0)["count"],1)
+        store.async_save.assert_awaited_once()
+
+    async def test_archive_has_bounded_retention_and_admin_page_not_ids(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import JourneyArchive, parse_journeys, MAX_RIDES
+        store = types.SimpleNamespace(async_load=AsyncMock(return_value=None),async_save=AsyncMock())
+        a = JourneyArchive(store,self.VIN)
+        await a.load()
+        rides = [self.ride(itemId=f"test-{n}",endTimestamp=1700003600000+n*1000) for n in range(MAX_RIDES+10)]
+        await a.merge(parse_journeys(rides,self.VIN))
+        self.assertEqual(a.page(0)["count"],MAX_RIDES)
+        self.assertEqual(len(a.page(0)["rides"]),25)
+        self.assertNotIn("key",a.page(0)["rides"][0])
+        self.assertNotIn("revision",a.page(0)["rides"][0])
+
+    async def test_archive_conflicting_duplicate_pages_fail_closed(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import parse_journeys
+        with self.assertRaises(ValueError):
+            parse_journeys([self.ride(),self.ride(rideDistance=1234)],self.VIN)
+
+    async def test_optional_archive_storage_error_does_not_break_telemetry(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import JourneyArchive, parse_journeys
+        p = self.profile()
+        c = self.make_client((200, {"items":[{"vin":p.vin,"fuelLevel":42}]}),
+                             (200, {"telematicData":{}}))
+        entry = types.SimpleNamespace(data={**BASE,"cardata_profile":p.storage()},options={})
+        co = coordinator.BMWMotorradCoordinator(None,entry,c)
+        store = types.SimpleNamespace(async_load=AsyncMock(return_value=None),
+                                      async_save=AsyncMock(side_effect=RuntimeError("storage unavailable")))
+        co.archive = JourneyArchive(store, self.VIN)
+        await co.archive.load()
+        c.async_get_cloudsync_journeys = AsyncMock(return_value=parse_journeys([self.ride()],self.VIN))
+        bikes = await co._async_update_data()
+        self.assertEqual(bikes[p.vin].fuel_level,42)
+        self.assertEqual(co.archive_status,"offline")
+
+    async def test_local_service_admin_only_and_no_cloud_calls(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import JourneyArchive, parse_journeys
+        handlers = {}
+        def register(domain, name, handler, **kwargs):
+            handlers[name] = handler
+        p = self.profile()
+        entry = types.SimpleNamespace(entry_id="test", domain=integration.DOMAIN,
+            data={"cardata_profile":p.storage()},options={integration.CONF_JOURNEY_ARCHIVE:True})
+        user = types.SimpleNamespace(is_admin=False)
+        hass = types.SimpleNamespace(services=types.SimpleNamespace(async_register=register),
+            auth=types.SimpleNamespace(async_get_user=AsyncMock(return_value=user)),
+            config_entries=types.SimpleNamespace(async_entries=lambda _: [entry], async_get_entry=lambda _: entry))
+        await integration.async_setup(hass,{})
+        store = types.SimpleNamespace(async_load=AsyncMock(return_value=None),
+            async_save=AsyncMock(), async_remove=AsyncMock())
+        archive = JourneyArchive(store,self.VIN)
+        await archive.load()
+        await archive.merge(parse_journeys([self.ride()],self.VIN))
+        store.async_load.return_value = store.async_save.call_args.args[0]
+        call = types.SimpleNamespace(context=types.SimpleNamespace(user_id="test-user"),data={"config_entry_id":"test","confirm":True})
+        with patch.object(integration,"_journey_store",return_value=store):
+            with self.assertRaises(RuntimeError):
+                await handlers["local_journeys"](call)
+            with self.assertRaises(RuntimeError):
+                await handlers["clear_journeys"](call)
+            user.is_admin = True
+            response = await handlers["local_journeys"](call)
+            self.assertEqual(response["count"],1)
+            self.assertEqual(response["source"],"local_archive")
+            with self.assertRaises(RuntimeError):
+                await handlers["clear_journeys"](call)
+            entry.options = {}
+            await handlers["clear_journeys"](call)
+            store.async_remove.assert_awaited_once()
+
+    async def test_exact_verified_vehicle_id_used_for_rides_without_exposing_id(self):
+        tracks = {"items":[self.ride(bikeId="synthetic-linked-id",engineMaxRpm=6900,speedAverageKmh=40),
+                            self.ride(bikeId="synthetic-other-id",itemId="other")]}
+        c = self.make_client((200, {"items":[{"vin":self.VIN,"vehicleId":"synthetic-linked-id","fuelLevel":42}]}),
+                             (200, tracks))
+        await c.async_get_cloudsync_bike(self.profile())
+        rides = await c.async_get_cloudsync_journeys(self.profile())
+        self.assertEqual(len(rides),1)
+        self.assertEqual(rides[0].maximum_engine_rpm,6900)
+        self.assertEqual(rides[0].average_speed_kmh,40)
+        self.assertNotIn("synthetic-linked-id",repr(rides))
+
+    async def test_shared_vehicle_id_not_used_for_rides(self):
+        c = self.make_client((200, {"items":[{"vin":self.VIN,"vehicleId":"shared-id","fuelLevel":42},
+                                            {"vin":"OTHER","vehicleId":"shared-id"}]}),
+                             (200, {"items":[self.ride(bikeId="shared-id")]}))
+        await c.async_get_cloudsync_bike(self.profile())
+        self.assertEqual(await c.async_get_cloudsync_journeys(self.profile()),[])
+
+    def test_conflicting_explicit_identity_rejected(self):
+        self.assertFalse(api.cloudsync.matches({"vin":self.VIN,"hashedLongVin":"incorrect"},self.VIN))
+        self.assertFalse(api.cloudsync.matches({"vin":"OTHER","hashedLongVin":api.hashlib.sha256(self.VIN.encode()).hexdigest()},self.VIN))
+
+    def test_engine_rpm_bounds_and_missing_values_not_inferred(self):
+        from custom_components.bmw_motorrad_connectedride.journeys import parse_journeys
+        for val in (None,-1,30001,True,"7000"):
+            self.assertIsNone(parse_journeys([self.ride(engineMaxRpm=val)],self.VIN)[0].maximum_engine_rpm)
