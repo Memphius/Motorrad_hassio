@@ -14,6 +14,8 @@ TELEMETRY_FIELDS = (
     "tire_pressure_front_right_bar", "tire_pressure_rear_left_bar", "tire_pressure_rear_right_bar",
 )
 STALE_AFTER = timedelta(hours=24)
+LOCATION_STATES = ("recent", "recent_connection_unverified", "stale",
+                   "timestamp_unverified", "no_coordinates", "source_unavailable")
 
 
 def reference(bike: BikeData, key: str):
@@ -45,6 +47,31 @@ def metadata(bike: BikeData, key: str, now=None) -> dict:
     return attrs
 
 
+def location_state(bike: BikeData, now=None) -> str:
+    """Keep the tracker and its diagnostic governed by the same freshness policy."""
+    if bike.latitude is None or bike.longitude is None or (bike.latitude == 0 and bike.longitude == 0):
+        return "no_coordinates"
+    freshness = metadata(bike, "location", now).get("freshness")
+    return freshness if freshness in LOCATION_STATES[:3] else "timestamp_unverified"
+
+
+def location_diagnostic(bike: BikeData, source_status: dict, current: bool, now=None):
+    """Expose only fixed status categories from the selected bike's existing reads."""
+    state = location_state(bike, now) if current else "source_unavailable"
+    attrs = {"snapshot_current": current}
+    for source, key in (("CarData", "cardata"), ("CloudSync", "cloudsync")):
+        attrs[f"{key}_last_poll"] = source_status.get(key, "not_tested")
+        # Old values are not silently presented as current on an unsuccessful poll.
+        checks = bike.location_checks.get(source, {}) if current else {}
+        for field in ("latitude_field", "longitude_field", "pair", "reference"):
+            attrs[f"{key}_{field}"] = checks.get(field, "not_observed")
+    if current:
+        source = bike.field_sources.get("location")
+        if source in ("CarData", "CloudSync"):
+            attrs["selected_source"] = source
+    return state, attrs
+
+
 def _choose(cloud, card, key):
     """Prefer a dated CarData measurement unless Bluetooth is demonstrably later."""
     c, d = reference(cloud, key)[0], reference(card, key)[0]
@@ -62,10 +89,13 @@ def merge(cloud: BikeData | None, card: BikeData | None) -> BikeData:
         bike = cloud or card
         if bike is None:
             raise ValueError("No bike data")
-        return replace(bike, field_sources=dict(bike.field_sources), field_times=dict(bike.field_times))
+        return replace(bike, field_sources=dict(bike.field_sources), field_times=dict(bike.field_times),
+                       location_checks={key: dict(value) for key, value in bike.location_checks.items()})
     if cloud.bike_id != card.bike_id:
         raise ValueError("Bike identity mismatch")
-    result = replace(cloud, field_sources={}, field_times={}, cardata_timestamp=card.cardata_timestamp)
+    result = replace(cloud, field_sources={}, field_times={}, cardata_timestamp=card.cardata_timestamp,
+                     location_checks={key: dict(value) for source in (cloud, card)
+                                      for key, value in source.location_checks.items()})
 
     def transfer(key, source):
         result.field_sources[key] = source.source

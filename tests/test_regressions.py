@@ -1040,6 +1040,102 @@ class FreshnessTests(TestCase):
             api.cardata.LAT: {"value": "53", "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"}}))
         self.assertEqual((b.latitude,b.longitude),(51,4))
 
+    def test_location_diagnostic_distinguishes_stale_and_recent(self):
+        b = self.f.merge(self.cloud(), self.card(**{
+            api.cardata.LAT: {"value": "53", "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"},
+            api.cardata.LON: {"value": "5", "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"}}))
+        poll_status = {"cardata": "success", "cloudsync": "success"}
+        state, attrs = self.f.location_diagnostic(b, poll_status, True,
+            now=datetime(2024, 1, 2, 1, tzinfo=UTC))
+        self.assertEqual(state, "recent")
+        self.assertEqual(attrs["selected_source"], "CarData")
+        self.assertEqual(attrs["cardata_reference"], "matched")
+        self.assertEqual(attrs["cloudsync_reference"], "connection_hint")
+        self.assertEqual(self.f.location_state(b, datetime(2024, 1, 4, tzinfo=UTC)), "stale")
+        self.assertNotIn("53", json.dumps(attrs))
+        self.assertNotIn(self.p.vin, json.dumps(attrs))
+
+    def test_location_diagnostic_cloud_connection_is_not_measurement(self):
+        b = self.cloud()
+        state, attrs = self.f.location_diagnostic(b, {"cloudsync": "success"}, True,
+            now=datetime.fromtimestamp(1700000000 + 60, UTC))
+        self.assertEqual(state, "recent_connection_unverified")
+        self.assertEqual(attrs["cloudsync_pair"], "complete")
+        self.assertEqual(attrs["cloudsync_latitude_field"], "valid")
+        self.assertEqual(attrs["cardata_pair"], "not_observed")
+
+    def test_location_diagnostic_mismatched_and_missing_timestamps(self):
+        lat = {"value": 20, "unit": "deg", "timestamp": "2024-01-02T00:00:00Z"}
+        for lon, expected in [
+            ({"value": 30, "unit": "deg", "timestamp": "2024-01-02T00:00:01Z"}, "mismatched"),
+            ({"value": 30, "unit": "deg"}, "missing_or_invalid"),
+        ]:
+            b = self.card(**{api.cardata.LAT:lat, api.cardata.LON:lon})
+            state, attrs = self.f.location_diagnostic(b, {"cardata": "success"}, True)
+            self.assertEqual(state, "timestamp_unverified")
+            self.assertEqual(attrs["cardata_reference"], expected)
+            self.assertNotIn("location", b.field_times)
+
+    def test_location_diagnostic_incomplete_units_and_privacy(self):
+        b = self.card(**{api.cardata.LAT: {"value": 20, "unit": "deg"},
+                        api.cardata.LON: {"value": "private-coordinate", "unit": "private-unit"}})
+        state, attrs = self.f.location_diagnostic(b, {"cardata": "success"}, True)
+        self.assertEqual(state, "no_coordinates")
+        self.assertEqual(attrs["cardata_pair"], "incomplete")
+        self.assertEqual(attrs["cardata_longitude_field"], "unsupported_unit")
+        self.assertNotIn("private", json.dumps(attrs))
+        self.assertIsNone(b.latitude)
+        self.assertIsNone(b.longitude)
+        for item, expected in [({"value": 10}, "missing_unit"), ({"value": None}, "empty"),
+                               ({"value": 181, "unit": "deg"}, "invalid"), ("bad", "invalid_shape")]:
+            bike = self.card(**{api.cardata.LON:item})
+            self.assertEqual(bike.location_checks["CarData"]["longitude_field"], expected)
+
+    def test_location_zero_pairs_rejected_for_both_sources(self):
+        for bike, source in (
+            (self.cloud(lastConnectedLat=0, lastConnectedLon=0), "CloudSync"),
+            (self.card(**{api.cardata.LAT:{"value":0,"unit":"deg"},
+                          api.cardata.LON:{"value":0,"unit":"deg"}}), "CarData"),
+        ):
+            self.assertIsNone(bike.latitude)
+            self.assertIsNone(bike.longitude)
+            self.assertEqual(bike.location_checks[source]["pair"], "zero_pair")
+            self.assertEqual(self.f.location_state(bike), "no_coordinates")
+        # An individual zero degree is a valid coordinate, not a null sentinel.
+        b = self.cloud(lastConnectedLat=0, lastConnectedLon=10)
+        self.assertEqual(b.latitude, 0)
+        self.assertEqual(b.location_checks["CloudSync"]["pair"], "complete")
+
+    def test_location_diagnostic_never_combines_partial_cross_source_coordinates(self):
+        b = self.f.merge(self.cloud(lastConnectedLon=None), self.card(**{
+            api.cardata.LON: {"value": 5, "unit": "deg"}}))
+        state, attrs = self.f.location_diagnostic(b, {"cardata": "success", "cloudsync": "success"}, True)
+        self.assertEqual(state, "no_coordinates")
+        self.assertEqual(attrs["cloudsync_pair"], "incomplete")
+        self.assertEqual(attrs["cardata_pair"], "incomplete")
+        self.assertNotIn("selected_source", attrs)
+
+    def test_location_diagnostic_offline_does_not_report_old_snapshot_as_current(self):
+        b = self.cloud()
+        state, attrs = self.f.location_diagnostic(b, {"cloudsync": "failed", "cardata": "quota_blocked"}, False)
+        self.assertEqual(state, "source_unavailable")
+        self.assertFalse(attrs["snapshot_current"])
+        self.assertEqual(attrs["cloudsync_pair"], "not_observed")
+        self.assertEqual(attrs["cardata_last_poll"], "quota_blocked")
+        self.assertNotIn("selected_source", attrs)
+
+    def test_location_diagnostic_cloud_missing_reference(self):
+        b = self.cloud(lastConnectedTime=None)
+        state, attrs = self.f.location_diagnostic(b, {"cloudsync": "success"}, True)
+        self.assertEqual(state, "timestamp_unverified")
+        self.assertEqual(attrs["cloudsync_reference"], "missing_or_invalid")
+
+    def test_location_checks_are_independent_copies_when_merging(self):
+        cloud, card = self.cloud(), self.card()
+        for b in (self.f.merge(cloud, card), self.f.merge(cloud, None)):
+            b.location_checks["CloudSync"]["pair"] = "changed"
+        self.assertEqual(cloud.location_checks["CloudSync"]["pair"], "complete")
+
     def test_persistent_guard_and_record_timestamp_not_measurement(self):
         b = self.cloud(_lastChangedAt=1730000000000)
         self.assertEqual(b.cloudsync_record_changed.timestamp(),1730000000)

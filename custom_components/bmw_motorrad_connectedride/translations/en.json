@@ -224,6 +224,17 @@
       },
       "journey_last_max_rpm": {
         "name": "Last archived ride maximum engine RPM"
+      },
+      "gps_status": {
+        "name": "GPS availability",
+        "state": {
+          "recent": "Recent measurement",
+          "recent_connection_unverified": "Recent connection (unverified)",
+          "stale": "Stale reference",
+          "timestamp_unverified": "Timestamp unverified",
+          "no_coordinates": "No usable coordinates",
+          "source_unavailable": "Sources unavailable"
+        }
       }
     },
     "binary_sensor": {

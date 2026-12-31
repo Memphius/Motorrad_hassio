@@ -224,6 +224,17 @@
       },
       "journey_last_max_rpm": {
         "name": "Letzte archivierte Fahrt maximale Motordrehzahl"
+      },
+      "gps_status": {
+        "name": "GPS-Verfügbarkeit",
+        "state": {
+          "recent": "Aktuelle Messung",
+          "recent_connection_unverified": "Aktuelle Verbindung (nicht bestätigt)",
+          "stale": "Veralteter Referenzzeitpunkt",
+          "timestamp_unverified": "Zeitstempel nicht bestätigt",
+          "no_coordinates": "Keine verwendbaren Koordinaten",
+          "source_unavailable": "Quellen nicht verfügbar"
+        }
       }
     },
     "binary_sensor": {

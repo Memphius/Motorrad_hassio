@@ -46,6 +46,8 @@ class BikeData:
     source: str = "legacy"
     field_sources: dict[str, str] = field(default_factory=dict, repr=False)
     field_times: dict[str, datetime] = field(default_factory=dict, repr=False)
+    # Fixed diagnostic categories only; never coordinates, timestamps or raw payloads.
+    location_checks: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)
     last_api_update: datetime | None = None
     cloudsync_record_changed: datetime | None = None
     cardata_timestamp: datetime | None = None

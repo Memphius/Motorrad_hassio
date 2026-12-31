@@ -224,6 +224,17 @@
       },
       "journey_last_max_rpm": {
         "name": "Laatste opgeslagen rit maximaal motortoerental"
+      },
+      "gps_status": {
+        "name": "GPS-beschikbaarheid",
+        "state": {
+          "recent": "Recente meting",
+          "recent_connection_unverified": "Recente verbinding (onbevestigd)",
+          "stale": "Verouderde referentie",
+          "timestamp_unverified": "Tijdstip niet bevestigd",
+          "no_coordinates": "Geen bruikbare coördinaten",
+          "source_unavailable": "Bronnen niet beschikbaar"
+        }
       }
     },
     "binary_sensor": {
