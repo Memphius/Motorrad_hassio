@@ -80,7 +80,7 @@ module("homeassistant.helpers")
 module("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: hass.session)
 module("homeassistant.helpers.update_coordinator", DataUpdateCoordinator=Coordinator, UpdateFailed=UpdateFailed)
 module("homeassistant.data_entry_flow", FlowResult=dict)
-module("voluptuous", Schema=lambda x: x, Required=lambda x, **kw: x, All=lambda *x: x, Range=lambda **kw: kw)
+module("voluptuous", Schema=lambda x: x, Required=lambda x, **kw: x, All=lambda *x: x, Range=lambda **kw: kw, In=lambda choices: choices)
 
 PKG = "custom_components.bmw_motorrad_connectedride"
 integration = importlib.import_module(PKG)
@@ -656,6 +656,166 @@ class CardataRuntimeTests(IsolatedAsyncioTestCase):
         self.assertTrue(f.target_entry.data["keep"])
         self.assertEqual(f.target_entry.data["token"]["refresh_token"],"new-refresh")
         self.assertFalse(any("bmc-user-bikes" in x[1] for x in f.hass.session.calls))
+
+
+class VehicleSelectionTests(IsolatedAsyncioTestCase):
+    # Synthetic identifiers only; never use owner or reporter data.
+    CURRENT = "WB10A123456789012"
+    OLD_BIKE = "WB20A123456789012"
+    SECONDARY = "WB30A123456789012"
+    UNMAPPED = "WB40A123456789012"
+    CODE = (200, dict(device_code="code", user_code="fake",
+        verification_uri="https://example.invalid", interval=1))
+    BASIC = (200, {"brand": "BMW_MOTORRAD", "modelName": "Synthetic bike"})
+    TELEMETRY = (200, {"telematicData": {api.cardata.DISTANCE: {"value": "10", "unit": "km"}}})
+
+    def mappings(self, *vins):
+        return (200, [{"vin": vin, "mappingType": "PRIMARY"} for vin in vins])
+
+    def containers(self, extended=True):
+        name = api.cardata.CONTAINER_NAME if extended else api.cardata.TEST_CONTAINER_NAME
+        return (200, {"containers": [{"state": "ACTIVE", "name": name, "containerId": "synthetic-container"}]})
+
+    def make_client(self, *responses):
+        c = client(Session(*responses))
+        c._auth_host = api.DEFAULT_AUTH_HOST
+        return c
+
+    async def authorize(self, *responses, reauth_profile=None):
+        f = flowmod.BMWMotorradConfigFlow()
+        f.hass = types.SimpleNamespace(session=Session(self.CODE, (200, NEW), *responses))
+        data = {**BASE, "auth_host": api.DEFAULT_AUTH_HOST}
+        if reauth_profile is not None:
+            f.target_entry = types.SimpleNamespace(data={
+                **data, "token": stored(), "cardata_profile": reauth_profile, "keep": True})
+            await f.async_step_reauth(f.target_entry.data)
+            await f.async_step_reauth_confirm({})
+        else:
+            await f.async_step_user(data)
+        f._next_poll = 0
+        return f, await f.async_step_authorize({})
+
+    def assert_only_selected(self, session, vin):
+        paths = [call[1] for call in session.calls if "/customers/vehicles/" in call[1]
+                 and not call[1].endswith("/mappings")]
+        self.assertTrue(paths)
+        self.assertTrue(all("/vehicles/" + vin + "/" in path for path in paths))
+        self.assertEqual(len(session.responses), 0)
+
+    async def test_multiple_primary_requires_choice_before_any_vehicle_read(self):
+        c = self.make_client(self.mappings(self.OLD_BIKE, self.CURRENT))
+        with self.assertRaises(api.BMWMotorradVehicleSelectionRequired) as ctx:
+            await c.async_discover_cardata()
+        self.assertEqual(ctx.exception.vins, (self.OLD_BIKE, self.CURRENT))
+        self.assertNotIn(self.CURRENT, repr(ctx.exception))
+        self.assertNotIn(self.OLD_BIKE, str(ctx.exception))
+        self.assertEqual(len(c._session.calls), 1)
+
+    async def test_single_primary_ignores_secondary_and_duplicate_mappings(self):
+        mappings = self.mappings(self.CURRENT, self.CURRENT)[1]
+        mappings.append({"vin": self.SECONDARY, "mappingType": "SECONDARY"})
+        c = self.make_client((200, {"vehicleMappings": mappings}), self.BASIC, self.containers())
+        profile = await c.async_discover_cardata()
+        self.assertEqual(profile.vin, self.CURRENT)
+        self.assert_only_selected(c._session, self.CURRENT)
+
+    async def test_unmapped_or_secondary_vin_never_queried(self):
+        mappings = self.mappings(self.CURRENT)[1]
+        mappings.append({"vin": self.SECONDARY, "mappingType": "SECONDARY"})
+        for invalid in (self.SECONDARY, self.UNMAPPED, "invalid"):
+            with self.subTest(invalid=invalid):
+                c = self.make_client((200, mappings))
+                with self.assertRaises(api.BMWMotorradVehicleUnavailable):
+                    await c.async_discover_cardata(vin=invalid)
+                self.assertEqual(len(c._session.calls), 1)
+
+    async def test_setup_selects_current_motorcycle_not_stale_mapping(self):
+        mappings = self.mappings(self.OLD_BIKE, self.CURRENT)
+        f, r = await self.authorize(mappings, mappings, self.BASIC, self.containers(), self.TELEMETRY)
+        self.assertEqual(r["step_id"], "cardata_vehicle")
+        self.assertEqual(r["data_schema"]["vin"], [self.OLD_BIKE, self.CURRENT])
+        self.assertEqual(len(f.hass.session.calls), 3)
+        r = await f.async_step_cardata_vehicle({"vin": self.CURRENT})
+        self.assertEqual(r["type"], "create_entry")
+        self.assertEqual(r["data"]["cardata_profile"]["vin"], self.CURRENT)
+        self.assert_only_selected(f.hass.session, self.CURRENT)
+
+    async def test_forged_form_value_does_not_send_request(self):
+        f, r = await self.authorize(self.mappings(self.OLD_BIKE, self.CURRENT))
+        calls = len(f.hass.session.calls)
+        r = await f.async_step_cardata_vehicle({"vin": self.UNMAPPED})
+        self.assertEqual(r["errors"]["base"], "vehicle_unavailable")
+        self.assertEqual(len(f.hass.session.calls), calls)
+
+    async def test_missing_mapping_after_selection_does_not_fallback(self):
+        f, r = await self.authorize(self.mappings(self.OLD_BIKE, self.CURRENT), self.mappings(self.OLD_BIKE))
+        r = await f.async_step_cardata_vehicle({"vin": self.CURRENT})
+        self.assertEqual(r["errors"]["base"], "vehicle_unavailable")
+        self.assertFalse(any("/basicData" in call[1] for call in f.hass.session.calls))
+
+    async def test_car_selected_then_retry_with_motorcycle(self):
+        mappings = self.mappings(self.OLD_BIKE, self.CURRENT)
+        f, r = await self.authorize(mappings, mappings, (200, {"brand": "BMW"}),
+                                  mappings, self.BASIC, self.containers(), self.TELEMETRY)
+        r = await f.async_step_cardata_vehicle({"vin": self.OLD_BIKE})
+        self.assertEqual(r["errors"]["base"], "not_motorcycle")
+        self.assertFalse(any("/containers" in call[1] for call in f.hass.session.calls))
+        r = await f.async_step_cardata_vehicle({"vin": self.CURRENT})
+        self.assertEqual(r["data"]["cardata_profile"]["vin"], self.CURRENT)
+
+    async def test_empty_primary_shows_actionable_error(self):
+        f, r = await self.authorize((200, []))
+        self.assertEqual(r["reason"], "no_primary_vehicle")
+        self.assertEqual(len(f.hass.session.calls), 3)
+
+    async def test_expansion_keeps_selected_motorcycle_and_one_explicit_post(self):
+        mappings = self.mappings(self.OLD_BIKE, self.CURRENT)
+        f, r = await self.authorize(mappings, mappings, self.BASIC, self.containers(False),
+            mappings, self.BASIC, self.containers(False),
+            (201, {"containerId": "synthetic-new", "state": "ACTIVE"}), self.TELEMETRY)
+        r = await f.async_step_cardata_vehicle({"vin": self.CURRENT})
+        self.assertEqual(r["step_id"], "cardata_extended")
+        self.assertFalse(any("/containers" in call[1] and call[0] == "POST" for call in f.hass.session.calls))
+        r = await f.async_step_cardata_extended({"expand": True})
+        self.assertEqual(r["data"]["cardata_profile"]["vin"], self.CURRENT)
+        self.assertEqual(sum(call[0] == "POST" and "/containers" in call[1] for call in f.hass.session.calls), 1)
+        self.assert_only_selected(f.hass.session, self.CURRENT)
+
+    async def test_expansion_denied_keeps_read_only_existing_container(self):
+        mappings = self.mappings(self.OLD_BIKE, self.CURRENT)
+        f, r = await self.authorize(mappings, mappings, self.BASIC, self.containers(False), self.TELEMETRY)
+        await f.async_step_cardata_vehicle({"vin": self.CURRENT})
+        r = await f.async_step_cardata_extended({"expand": False})
+        self.assertEqual(r["data"]["cardata_profile"]["vin"], self.CURRENT)
+        self.assertFalse(any(call[0] == "POST" and "/containers" in call[1] for call in f.hass.session.calls))
+        self.assert_only_selected(f.hass.session, self.CURRENT)
+
+    async def test_expansion_aborts_if_selected_mapping_disappears(self):
+        mappings = self.mappings(self.OLD_BIKE, self.CURRENT)
+        f, r = await self.authorize(mappings, mappings, self.BASIC, self.containers(False),
+            self.mappings(self.OLD_BIKE))
+        await f.async_step_cardata_vehicle({"vin": self.CURRENT})
+        r = await f.async_step_cardata_extended({"expand": True})
+        self.assertEqual(r["reason"], "vehicle_changed")
+        self.assertFalse(any(call[0] == "POST" and "/containers" in call[1] for call in f.hass.session.calls))
+        self.assert_only_selected(f.hass.session, self.CURRENT)
+
+    async def test_reauth_pins_existing_profile_even_with_new_primary_mapping(self):
+        profile = api.cardata.Profile(self.CURRENT, "Synthetic", None, "synthetic-container", True).storage()
+        f, r = await self.authorize(self.mappings(self.OLD_BIKE, self.CURRENT), self.BASIC,
+            self.containers(), self.TELEMETRY, reauth_profile=profile)
+        self.assertEqual(r["reason"], "reauth_successful")
+        self.assertEqual(f.target_entry.data["cardata_profile"]["vin"], self.CURRENT)
+        self.assertTrue(f.target_entry.data["keep"])
+        self.assert_only_selected(f.hass.session, self.CURRENT)
+
+    async def test_reauth_missing_profile_mapping_preserves_existing_entry(self):
+        profile = api.cardata.Profile(self.CURRENT, "Synthetic", None, "synthetic-container", True).storage()
+        f, r = await self.authorize(self.mappings(self.OLD_BIKE), reauth_profile=profile)
+        self.assertEqual(r["reason"], "vehicle_changed")
+        self.assertEqual(f.target_entry.data["cardata_profile"], profile)
+        self.assertEqual(f.target_entry.data["token"]["refresh_token"], OLD["refresh_token"])
+        self.assertFalse(any("/basicData" in call[1] for call in f.hass.session.calls))
 
 
 class LocalizationAndDiagnosticsTests(TestCase):
