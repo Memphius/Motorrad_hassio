@@ -194,6 +194,36 @@
           "failed": "Fehlgeschlagen",
           "reauth_required": "Erneute Anmeldung erforderlich"
         }
+      },
+      "cardata_budget_remaining": {
+        "name": "Verbleibende lokale CarData-Anfragen"
+      },
+      "cardata_fields_available": {
+        "name": "Gültige CarData-Felder"
+      },
+      "journey_archive_status": {
+        "name": "Status des Fahrtenarchivs"
+      },
+      "journey_count": {
+        "name": "Archivierte Fahrten"
+      },
+      "journey_last_sync": {
+        "name": "Letzter Fahrtenabgleich"
+      },
+      "journey_last_distance": {
+        "name": "Strecke der letzten Fahrt"
+      },
+      "journey_last_elapsed": {
+        "name": "Vergangene Zeit der letzten Fahrt"
+      },
+      "journey_last_max_speed": {
+        "name": "Höchstgeschwindigkeit der letzten Fahrt"
+      },
+      "journey_last_avg_speed": {
+        "name": "Letzte archivierte Fahrt Durchschnittsgeschwindigkeit"
+      },
+      "journey_last_max_rpm": {
+        "name": "Letzte archivierte Fahrt maximale Motordrehzahl"
       }
     },
     "binary_sensor": {
@@ -236,6 +266,16 @@
     "cardata_capabilities": {
       "name": "CarData-Funktionsdiagnose",
       "description": "Prüft den vorhandenen Container, die Reifendiagnose und das Fahrzeugbild mit maximal drei Leseanfragen. Keine Rohdaten, Kennungen oder Tokens werden protokolliert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lokales Fahrtenarchiv",
+        "data": {
+          "journey_archive": "Lokale Fahrtzusammenfassungen speichern (keine Routen oder GPS)"
+        }
+      }
     }
   }
 }

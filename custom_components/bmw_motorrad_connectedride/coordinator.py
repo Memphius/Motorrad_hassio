@@ -13,6 +13,7 @@ from .api import BMWMotorradApiClient, BMWMotorradApiError, BMWMotorradAuthError
 from .cardata import Profile
 from .freshness import merge, guard_odometer, reference
 from .const import CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL, DOMAIN
+from .journeys import SYNC_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +40,9 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
         self._odometer_high_water = entry.data.get("odometer_high_water_km")
         self.persist_odometer = None
         self._last_odometer = None
+        self.archive = None
+        self.archive_status = "disabled"
+        self._journey_attempt = None
         self.source_status = {"cloudsync": "not_tested",
                               "cardata": "not_tested" if self.profile and self.profile.container_id else "not_configured"}
         self.source_http = {"cloudsync": None, "cardata": None}
@@ -73,6 +77,24 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
         await self.async_request_refresh()
         return True
 
+    async def _sync_journeys(self):
+        if not self.archive.loaded:
+            return
+        if self._journey_attempt is not None and monotonic() - self._journey_attempt < SYNC_INTERVAL:
+            return
+        if self.archive.synced_at and (datetime.now(UTC) - self.archive.synced_at).total_seconds() < SYNC_INTERVAL:
+            self.archive_status = "cached"
+            return
+        self._journey_attempt = monotonic()
+        try:
+            records = await self.client.async_get_cloudsync_journeys(self.profile)
+            await self.archive.merge(records)
+            self.archive_status = "success"
+        except Exception:
+            # Optional archive failures must never interrupt ordinary telemetry.
+            self.archive_status = "offline"
+            _LOGGER.info("Journey synchronization incomplete; local archive retained")
+
     async def _async_update_data(self) -> dict[str, object]:
         self._last_attempt = monotonic()
         try:
@@ -104,9 +126,14 @@ class BMWMotorradCoordinator(DataUpdateCoordinator[dict[str, object]]):
                             raise
                         _LOGGER.debug("CarData authorization unavailable; CloudSync remains available")
                     except BMWMotorradApiError:
-                        self._record_source("cardata", "quota_blocked" if self.client.usage()["quota_blocked"] else "failed")
+                        self._record_source("cardata", "quota_blocked" if (self.client.usage()["quota_blocked"] or not self.client.usage()["remaining"]) else "failed")
                 elif cloud is not None:
                     card = self._cardata_cache
+                if self.archive is not None:
+                    if cloud is not None:
+                        await self._sync_journeys()
+                    elif self.archive.loaded:
+                        self.archive_status = "offline"
                 if cloud is None and card is None:
                     raise BMWMotorradApiError("No current BMW source available")
                 bike = merge(cloud, card)

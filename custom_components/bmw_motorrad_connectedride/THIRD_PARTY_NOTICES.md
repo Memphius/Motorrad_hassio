@@ -99,3 +99,13 @@ The listed upstream license files and Wikimedia file pages were checked on
 this notice is a conservative attribution of documented references, not a
 line-by-line provenance certification of the entire project. Any future
 third-party additions must preserve their applicable notices.
+
+## Community contribution — issue #6
+
+Matteo's original additions, described in [issue #6](https://github.com/Memphius/Motorrad_hassio/issues/6),
+were made available under the project's MIT license with attribution on 2026-12-31
+([permission](https://github.com/Memphius/Motorrad_hassio/issues/6#issuecomment-8249910279)).
+Version 0.1.9.11 independently implements a limited subset of the proposed
+request budget, pagination, local ride summaries and additional telemetry.
+The contributor's submitted archive, frontend, route samples, images and
+other third-party materials are not redistributed.

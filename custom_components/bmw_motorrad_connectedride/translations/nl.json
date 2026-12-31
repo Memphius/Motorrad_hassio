@@ -194,6 +194,36 @@
           "failed": "Mislukt",
           "reauth_required": "Herauthenticatie vereist"
         }
+      },
+      "cardata_budget_remaining": {
+        "name": "CarData resterende lokale verzoeken"
+      },
+      "cardata_fields_available": {
+        "name": "CarData geldige velden"
+      },
+      "journey_archive_status": {
+        "name": "Rittenarchief status"
+      },
+      "journey_count": {
+        "name": "Opgeslagen ritten"
+      },
+      "journey_last_sync": {
+        "name": "Laatste ritsynchronisatie"
+      },
+      "journey_last_distance": {
+        "name": "Afstand laatste rit"
+      },
+      "journey_last_elapsed": {
+        "name": "Verstreken tijd laatste rit"
+      },
+      "journey_last_max_speed": {
+        "name": "Maximumsnelheid laatste rit"
+      },
+      "journey_last_avg_speed": {
+        "name": "Laatste opgeslagen rit gemiddelde snelheid"
+      },
+      "journey_last_max_rpm": {
+        "name": "Laatste opgeslagen rit maximaal motortoerental"
       }
     },
     "binary_sensor": {
@@ -236,6 +266,16 @@
     "cardata_capabilities": {
       "name": "CarData-mogelijkheden diagnose",
       "description": "Test de bestaande container, bandendiagnose en voertuigfoto met maximaal drie leesverzoeken. Geen ruwe data, identificatiegegevens of tokens worden gelogd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lokaal rittenarchief",
+        "data": {
+          "journey_archive": "Lokale ritgegevens bewaren (geen routes of GPS)"
+        }
+      }
     }
   }
 }

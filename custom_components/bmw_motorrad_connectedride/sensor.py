@@ -229,6 +229,10 @@ DIAGNOSTIC_SENSORS = (
         icon="mdi:cloud-check-outline"),
     SensorEntityDescription(key="cardata_requests_today", translation_key="cardata_requests_today",
         entity_category=EntityCategory.DIAGNOSTIC, icon="mdi:counter"),
+    SensorEntityDescription(key="cardata_budget_remaining", translation_key="cardata_budget_remaining",
+        entity_category=EntityCategory.DIAGNOSTIC, icon="mdi:counter"),
+    SensorEntityDescription(key="cardata_fields_available", translation_key="cardata_fields_available",
+        entity_category=EntityCategory.DIAGNOSTIC, icon="mdi:database-check"),
     SensorEntityDescription(key="token_refresh_status", translation_key="token_refresh_status",
         device_class=SensorDeviceClass.ENUM, options=REFRESH_OPTIONS, entity_category=EntityCategory.DIAGNOSTIC,
         icon="mdi:key-chain"),
@@ -254,6 +258,11 @@ class BMWMotorradDiagnosticSensor(BMWMotorradEntity, SensorEntity):
         client = self.coordinator.client
         if key == "cardata_requests_today":
             return client.usage()["requests"]
+        if key == "cardata_budget_remaining":
+            return client.usage()["remaining"]
+        if key == "cardata_fields_available":
+            report = client._last_cardata_report
+            return sum(isinstance(value, str) and value.startswith("valid:") for value in report.values()) if report is not None else None
         if key == "token_refresh_status":
             return client.refresh_status
         return self.coordinator.source_status[key.removesuffix("_status")]
@@ -262,15 +271,80 @@ class BMWMotorradDiagnosticSensor(BMWMotorradEntity, SensorEntity):
     def extra_state_attributes(self):
         key = self.entity_description.key
         client = self.coordinator.client
-        if key == "cardata_requests_today":
+        if key in ("cardata_requests_today", "cardata_budget_remaining"):
             return {**client.usage(), "scope": "this_config_entry"}
+        if key == "cardata_fields_available":
+            report = client._last_cardata_report
+            return {"returned": report["returned"], "unknown_count": report["unknown_count"],
+                    "last_attempt": self.coordinator.source_status["cardata"]} if report is not None else None
         if key == "token_refresh_status":
             return {"http_status": client.http_status["refresh"],
                     "last_success_utc": client.last_refresh_success.isoformat() if client.last_refresh_success else None}
         source = key.removesuffix("_status")
         attempt = self.coordinator.source_attempt[source]
-        return {"http_status": self.coordinator.source_http[source],
-                "last_attempt_utc": attempt.isoformat() if attempt else None}
+        attrs = {"http_status": self.coordinator.source_http[source],
+                 "last_attempt_utc": attempt.isoformat() if attempt else None}
+        if source == "cloudsync":
+            from .cloudsync import BIKES_PATH, TRACKS_PATH
+            attrs.update(bike_pages=client.cloud_pages.get(BIKES_PATH, 0),
+                         journey_pages=client.cloud_pages.get(TRACKS_PATH, 0),
+                         bike_retry_after=client.cloud_backoff().get(BIKES_PATH),
+                         journey_retry_after=client.cloud_backoff().get(TRACKS_PATH))
+        return attrs
+
+
+JOURNEY_SENSORS = (
+    SensorEntityDescription(key="journey_archive_status", translation_key="journey_archive_status",
+        entity_category=EntityCategory.DIAGNOSTIC, icon="mdi:archive-clock"),
+    SensorEntityDescription(key="journey_count", translation_key="journey_count",
+        icon="mdi:counter"),
+    SensorEntityDescription(key="journey_last_sync", translation_key="journey_last_sync",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC),
+    SensorEntityDescription(key="journey_last_distance", translation_key="journey_last_distance",
+        device_class=SensorDeviceClass.DISTANCE, native_unit_of_measurement=UnitOfLength.KILOMETERS),
+    SensorEntityDescription(key="journey_last_elapsed", translation_key="journey_last_elapsed",
+        device_class=SensorDeviceClass.DURATION, native_unit_of_measurement="s"),
+    SensorEntityDescription(key="journey_last_avg_speed", translation_key="journey_last_avg_speed",
+        device_class=SensorDeviceClass.SPEED, native_unit_of_measurement="km/h"),
+    SensorEntityDescription(key="journey_last_max_rpm", translation_key="journey_last_max_rpm",
+        native_unit_of_measurement="rpm", icon="mdi:speedometer"),
+    SensorEntityDescription(key="journey_last_max_speed", translation_key="journey_last_max_speed",
+        device_class=SensorDeviceClass.SPEED, native_unit_of_measurement="km/h"),
+)
+
+
+class BMWJourneySensor(BMWMotorradEntity, SensorEntity):
+    """Archive summaries never masquerade as fresh vehicle readings."""
+    def __init__(self, coordinator, bike_id, description):
+        super().__init__(coordinator, bike_id)
+        self.entity_description = description
+        self._attr_unique_id = f"v2_{self.bike_slug}_{description.key}"
+        self._attr_suggested_object_id = f"{self.bike_slug}_{description.key}"
+
+    @property
+    def available(self):
+        return self.native_value is not None
+
+    @property
+    def native_value(self):
+        archive = self.coordinator.archive
+        if self.entity_description.key == "journey_archive_status":
+            return self.coordinator.archive_status
+        if archive is None or not archive.loaded or archive.synced_at is None:
+            return None
+        last = archive.rides[0] if archive.rides else None
+        return {"journey_count": len(archive.rides), "journey_last_sync": archive.synced_at,
+                "journey_last_distance": last.distance_km if last else None,
+                "journey_last_elapsed": last.elapsed_seconds if last else None,
+                "journey_last_max_speed": last.maximum_speed_kmh if last else None,
+                "journey_last_avg_speed": last.average_speed_kmh if last else None,
+                "journey_last_max_rpm": last.maximum_engine_rpm if last else None}[self.entity_description.key]
+
+    @property
+    def extra_state_attributes(self):
+        archive = self.coordinator.archive
+        return {"data_source": "local_archive",
+                "last_sync": archive.synced_at.isoformat() if archive and archive.synced_at else None}
 
 
 async def async_setup_entry(
@@ -297,6 +371,12 @@ async def async_setup_entry(
                     if key not in added:
                         added.add(key)
                         entities.append(BMWMotorradDiagnosticSensor(coordinator, bike_id, description))
+                if coordinator.archive is not None:
+                    for description in JOURNEY_SENSORS:
+                        key = (bike_id, description.key)
+                        if key not in added:
+                            added.add(key)
+                            entities.append(BMWJourneySensor(coordinator, bike_id, description))
         if entities:
             async_add_entities(entities)
 

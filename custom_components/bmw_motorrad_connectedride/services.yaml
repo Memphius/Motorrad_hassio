@@ -9,3 +9,39 @@ force_update:
 cardata_capabilities:
   name: CarData capabilities diagnostic
   description: Test the existing container, tyre diagnosis and vehicle image with at most three read-only requests. No raw data, identifiers or tokens are logged.
+
+local_journeys:
+  name: Read local journey summaries
+  description: Administrator only. Read a page of previously archived summaries without calling BMW. Enable the archive in integration options first.
+  fields:
+    config_entry_id:
+      name: Integration entry
+      description: Optional when exactly one integration entry has the archive enabled.
+      selector:
+        config_entry:
+          integration: bmw_motorrad_connectedride
+    page:
+      name: Page
+      description: Zero-based page of 25 rides.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 19
+          mode: box
+
+clear_journeys:
+  name: Clear local journey archive
+  description: Administrator only. Disable the archive and wait for reload before deleting the private local file. Does not delete rides from BMW.
+  fields:
+    config_entry_id:
+      name: Integration entry
+      required: true
+      selector:
+        config_entry:
+          integration: bmw_motorrad_connectedride
+    confirm:
+      name: Confirm local deletion
+      required: true
+      selector:
+        boolean:
