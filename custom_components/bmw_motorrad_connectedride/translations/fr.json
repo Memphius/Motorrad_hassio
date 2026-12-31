@@ -224,6 +224,17 @@
       },
       "journey_last_max_rpm": {
         "name": "Dernier trajet archivé régime moteur maximal"
+      },
+      "gps_status": {
+        "name": "Disponibilité GPS",
+        "state": {
+          "recent": "Mesure récente",
+          "recent_connection_unverified": "Connexion récente (non confirmée)",
+          "stale": "Référence obsolète",
+          "timestamp_unverified": "Horodatage non confirmé",
+          "no_coordinates": "Aucune coordonnée exploitable",
+          "source_unavailable": "Sources indisponibles"
+        }
       }
     },
     "binary_sensor": {

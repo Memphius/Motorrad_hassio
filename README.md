@@ -5,7 +5,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 
-An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. 0.1.9.11 is an experimental follow-up to the 0.1.9.10 vehicle-selection candidate; 0.2.0 remains the planned first stable release.
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. 0.1.9.12 is a draft follow-up to the 0.1.9.11 beta and the 0.1.9.10 vehicle-selection candidate; 0.2.0 remains the planned first stable release.
 
 ## License and credits
 
@@ -27,6 +27,49 @@ integration directory so HACS installations retain them. Resized reference
 images are illustrative, not VIN-specific. The on-demand BMW vehicle image
 is not bundled or licensed by this project. BMW trademarks and data remain
 subject to their respective rights and terms; no affiliation is implied.
+
+## 0.1.9.12 draft — GPS availability diagnostics
+
+This draft builds on 0.1.9.11 without modifying the running beta or the stable
+branch. In [issue #5](https://github.com/Memphius/Motorrad_hassio/issues/5), an
+external tester confirmed successful motorcycle selection, CarData, CloudSync
+and vehicle sensors in 0.1.9.10. GPS was unavailable; the reason has not been
+confirmed, and automatic token renewal was not yet tested by that reporter.
+
+The new **GPS availability** diagnostic sensor for configured CarData profiles
+explains the tracker's existing conservative availability policy using only
+information already returned by routine reads. Its state distinguishes:
+
+| State | Meaning |
+| --- | --- |
+| Recent measurement | Complete coordinate pair with a recent matching CarData measurement timestamp. |
+| Recent connection (unverified) | Complete CloudSync pair with a recent Bluetooth connection hint, not proof of a new position. |
+| Stale reference | The selected pair's reference time is more than 24 hours old. |
+| Timestamp unverified | A pair exists but a reliable reference is missing or inconsistent. |
+| No usable coordinates | The available sources do not contain a complete, valid pair. |
+| Sources unavailable | The latest overall update failed; old coordinate data is not reported as current. |
+
+The sensor attributes show only fixed categories for each source's last poll,
+coordinate-field presence/validation, complete/incomplete/zero pair and reference
+status. They do not contain coordinate values, VINs, account identifiers, raw
+payloads, tokens or arbitrary units. A CarData result of (0, 0) is now rejected
+as a possible placeholder, matching the existing CloudSync policy; a single
+zero degree remains valid. Missing or unsupported units and mismatched timestamps
+are not guessed. A small diagnostic result does not prove a BMW privacy setting
+or a particular upstream fault.
+
+No extra BMW requests, location permissions, new container or vehicle commands
+are introduced. No existing entity ID, polling interval, request budget, archive
+format or authentication flow is changed. The 24-hour freshness threshold remains
+unchanged. If reporting GPS trouble, share only the diagnostic state and its
+categorical attributes, not the tracker, map, coordinates or raw BMW responses.
+
+**Release gate:** finish the 0.1.9.11 24-hour validation before installing
+this draft separately. Verify migration retains the existing entities and
+local journeys; observe the GPS state and both source checks after a routine
+poll, and verify token renewal through its existing status sensor. The
+reporter's GPS behavior has not been independently reproduced or resolved.
+Do not publish a stable release based on synthetic tests alone.
 
 ## 0.1.9.11 beta — API protection and local journeys
 

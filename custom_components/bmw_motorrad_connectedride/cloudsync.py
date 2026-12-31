@@ -101,6 +101,17 @@ def parse(profile, item: dict):
     if model is None:
         electric = num("remainingRangeElectric") is not None and num("chargingTimeEstimationElectric") is not None
     lat, lon = num("lastConnectedLat"), num("lastConnectedLon")
+    def coordinate_status(key):
+        result = status(item, key, BIKE_FIELDS[key])
+        return "valid" if result == "present" else result
+
+    checks = {
+        "latitude_field": coordinate_status("lastConnectedLat"),
+        "longitude_field": coordinate_status("lastConnectedLon"),
+        "pair": ("unavailable" if lat is None and lon is None else
+                 "incomplete" if lat is None or lon is None else
+                 "zero_pair" if lat == 0 and lon == 0 else "complete"),
+    }
     if lat is None or lon is None or (lat == 0 and lon == 0):
         lat = lon = None
     color = item.get("color")
@@ -129,6 +140,10 @@ def parse(profile, item: dict):
         bike.cloudsync_record_changed = changed
     if bike.last_connected_time is not None and bike.last_connected_time > datetime.now(UTC) + timedelta(minutes=5):
         bike.last_connected_time = None
+    checks["reference"] = ("not_applicable" if checks["pair"] != "complete" else
+                           "connection_hint" if bike.last_connected_time is not None else
+                           "missing_or_invalid")
+    bike.location_checks["CloudSync"] = checks
     from .freshness import TELEMETRY_FIELDS
     for name in TELEMETRY_FIELDS:
         if getattr(bike, name) is not None:

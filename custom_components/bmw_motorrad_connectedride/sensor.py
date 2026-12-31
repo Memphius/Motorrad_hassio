@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .entity import BMWMotorradEntity
 from .models import BikeData
 from .motorcycles import lookup
-from .freshness import metadata, reference
+from .freshness import metadata, reference, location_diagnostic, LOCATION_STATES
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -236,6 +236,9 @@ DIAGNOSTIC_SENSORS = (
     SensorEntityDescription(key="token_refresh_status", translation_key="token_refresh_status",
         device_class=SensorDeviceClass.ENUM, options=REFRESH_OPTIONS, entity_category=EntityCategory.DIAGNOSTIC,
         icon="mdi:key-chain"),
+    SensorEntityDescription(key="gps_status", translation_key="gps_status",
+        device_class=SensorDeviceClass.ENUM, options=list(LOCATION_STATES),
+        entity_category=EntityCategory.DIAGNOSTIC, icon="mdi:map-marker-question"),
 )
 
 
@@ -252,6 +255,10 @@ class BMWMotorradDiagnosticSensor(BMWMotorradEntity, SensorEntity):
     def available(self):
         return True
 
+    def _gps_diagnostic(self):
+        current = self.coordinator.last_update_success and self._bike_id in (self.coordinator.data or {})
+        return location_diagnostic(self.bike, self.coordinator.source_status, current)
+
     @property
     def native_value(self):
         key = self.entity_description.key
@@ -265,6 +272,8 @@ class BMWMotorradDiagnosticSensor(BMWMotorradEntity, SensorEntity):
             return sum(isinstance(value, str) and value.startswith("valid:") for value in report.values()) if report is not None else None
         if key == "token_refresh_status":
             return client.refresh_status
+        if key == "gps_status":
+            return self._gps_diagnostic()[0]
         return self.coordinator.source_status[key.removesuffix("_status")]
 
     @property
@@ -280,6 +289,8 @@ class BMWMotorradDiagnosticSensor(BMWMotorradEntity, SensorEntity):
         if key == "token_refresh_status":
             return {"http_status": client.http_status["refresh"],
                     "last_success_utc": client.last_refresh_success.isoformat() if client.last_refresh_success else None}
+        if key == "gps_status":
+            return self._gps_diagnostic()[1]
         source = key.removesuffix("_status")
         attempt = self.coordinator.source_attempt[source]
         attrs = {"http_status": self.coordinator.source_http[source],

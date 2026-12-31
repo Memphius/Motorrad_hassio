@@ -171,13 +171,46 @@ def timestamp(item: Any) -> datetime | None:
         return None
 
 
+def _coordinate_status(data, key, value, units):
+    """Classify a descriptor without disclosing its raw value or unit."""
+    if key not in data:
+        return "absent"
+    item = data[key]
+    if not isinstance(item, dict):
+        return "invalid_shape"
+    if value_kind(item.get("value")) in ("null", "blank", "placeholder"):
+        return "empty"
+    if value is not None:
+        return "valid"
+    unit = item.get("unit")
+    if unit is None or isinstance(unit, str) and not unit.strip():
+        return "missing_unit"
+    if not isinstance(unit, str) or unit.strip().lower() not in units:
+        return "unsupported_unit"
+    return "invalid"
+
+
 def parse(profile: Profile, data: dict) -> BikeData:
     km = {"km": 1, "m": .001, "mi": 1.609344}
     pct = {"%": 1, "percent": 1}
     degrees = {"degrees": 1, "degree": 1, "°": 1, "deg": 1}
     lat, lon = number(data, LAT, degrees, -90, 90), number(data, LON, degrees, -180, 180)
+    checks = {"latitude_field": _coordinate_status(data, LAT, lat, degrees),
+              "longitude_field": _coordinate_status(data, LON, lon, degrees)}
     if lat is None or lon is None:
+        checks["pair"] = "incomplete" if lat is not None or lon is not None else "unavailable"
+        checks["reference"] = "not_applicable"
         lat = lon = None
+    elif lat == 0 and lon == 0:
+        # Same conservative sentinel policy as CloudSync; never map a placeholder.
+        checks["pair"] = "zero_pair"
+        checks["reference"] = "not_applicable"
+        lat = lon = None
+    else:
+        checks["pair"] = "complete"
+        a, b = timestamp(data[LAT]), timestamp(data[LON])
+        checks["reference"] = ("missing_or_invalid" if a is None or b is None else
+                               "matched" if a == b else "mismatched")
     bike = BikeData(
         bike_id=profile.vin, name=profile.name, vin=profile.vin, type_key=profile.model_key, color=None,
         fuel_level=number(data, FUEL, pct, 0, 100), energy_level=number(data, ELECTRIC_LEVEL, pct, 0, 100),
@@ -195,6 +228,7 @@ def parse(profile: Profile, data: dict) -> BikeData:
         tire_pressure_rear_left_bar=number(data, REAR_LEFT, {"bar":1,"kpa":.01,"psi":.0689476}),
         tire_pressure_rear_right_bar=number(data, REAR_RIGHT, {"bar":1,"kpa":.01,"psi":.0689476}),
     )
+    bike.location_checks["CarData"] = checks
 
     # Timestamp corresponds to a usable measurement, not an empty or rejected field.
     for key, name in FIELD_MAP.items():
