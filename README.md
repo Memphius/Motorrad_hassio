@@ -5,7 +5,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 
-An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. The 0.1.9.7 test series is in live validation; 0.1.9.8 is a test candidate and 0.2.0 is the planned first stable release.
+An independent, read-only Home Assistant custom integration for compatible BMW Motorrad motorcycles using the official BMW CarData REST API. It is not affiliated with or endorsed by BMW. 0.1.9.10 is the vehicle-selection test candidate based on 0.1.9.8; 0.2.0 is the planned first stable release.
 
 ## License and credits
 
@@ -33,7 +33,7 @@ subject to their respective rights and terms; no affiliation is implied.
 - Home Assistant (tested live on the owner's installation; full minimum-version validation is pending).
 - HACS or manual installation.
 - BMW ID, compatible ConnectedRide motorcycle, CarData API subscription and a CarData client ID.
-- During the test series, exactly one primary mapped motorcycle on the BMW account.
+- At least one valid primary CarData vehicle mapping. If there are multiple primary mappings, select the desired motorcycle locally by VIN (one motorcycle per configured client ID).
 - Home Assistant 2026.3+ for locally supplied brand images.
 
 ## Installation (recommended: HACS)
@@ -50,9 +50,16 @@ subject to their respective rights and terms; no affiliation is implied.
    and select **BMW Motorrad ConnectedRide**.
 4. Enter your own CarData client ID; leave the official endpoints and TLS verification enabled.
 5. Follow the device authorization link, approve the device in BMW's portal, and submit again.
+   If BMW returns multiple primary vehicle mappings, select your current motorcycle by VIN
+   in the local Home Assistant form. An additional old mapping does not require deletion.
+   Only the selected vehicle is checked for BMW Motorrad compatibility. Existing installations
+   with a stored CarData profile keep that same motorcycle during reauthorization; if its
+   primary mapping has disappeared, setup stops without changing the existing entry.
 6. If prompted, review and explicitly approve the expanded CarData container (including
    location). Existing integration-owned containers can be reused; unrelated containers
-   are not modified or deleted. Denying expansion can limit data availability.
+   are not modified or deleted. Denying expansion can limit data availability. Containers
+   are account-level CarData resources; the integration reads telemetry only for the
+   selected vehicle.
 7. Open the integration's device page to see the available entities. A successful
    login does not guarantee that all telemetry is exposed. Allow time for the BMW app
    and motorcycle to synchronize.
@@ -370,3 +377,22 @@ All distance and trip displays suggest whole kilometres, including connected
 distance and electric range; tyre pressures suggest one decimal place.
 Existing entity IDs and underlying precision are unchanged. The optional
 dashboard example includes the new integration diagnostics.
+
+### 0.1.9.10 — vehicle-selection test candidate ([issue #5](https://github.com/Memphius/Motorrad_hassio/issues/5))
+
+Based on the 0.1.9.8 public beta. Includes an explicit local selection when BMW
+returns multiple distinct primary vehicle identifiers. Duplicate mappings
+are deduplicated and secondary mappings are not offered. The chosen mapping
+is rechecked before reading motorcycle data or requesting an optional
+expanded container. Reauthorization retains an already configured vehicle
+rather than choosing another one automatically.
+
+This candidate does not add simultaneous multi-motorcycle monitoring under
+one client ID. No changes to the earlier image-platform development are
+included. Tests reproduce the original installation failure using synthetic
+CarData responses and verify selection, stale mappings, incompatible vehicles,
+container consent and reauthorization. Live testing with an account that has
+multiple primary mappings is still needed. For a test build, back up your HA
+configuration, install the candidate directory only, restart HA and check the
+vehicle-selection form after authorization. Do not send VINs, account IDs,
+tokens, raw diagnostic responses or location when reporting results.

@@ -17,6 +17,9 @@ from .api import (
     BMWMotorradApiError,
     BMWMotorradAuthError,
     BMWMotorradForbiddenError,
+    BMWMotorradNotMotorcycle,
+    BMWMotorradVehicleSelectionRequired,
+    BMWMotorradVehicleUnavailable,
     DeviceCodeData,
 )
 from .const import (
@@ -44,6 +47,7 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._create_started = False
         self._extended_started = False
         self._profile = None
+        self._vehicle_choices: tuple[str, ...] = ()
 
     async def _start_authorization(self, data: dict[str, Any]) -> None:
         client = BMWMotorradApiClient(
@@ -136,10 +140,27 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         old = self._reauth_entry.data.get("token") or {}
                         if old.get("gcid") and old["gcid"] != token.gcid:
                             return self.async_abort(reason="account_mismatch")
-                    self._profile = await client.async_discover_cardata()
-                    if self._profile.extended:
-                        return await self._finish_cardata()
-                    return await self.async_step_cardata_extended()
+                    # A stored CarData profile pins reauthorization to the same
+                    # motorcycle. Additional mappings must not change its identity.
+                    old_profile = self._reauth_entry.data.get("cardata_profile") if self._reauth_entry is not None else None
+                    if old_profile is not None:
+                        if not isinstance(old_profile, dict) or not isinstance(old_profile.get("vin"), str):
+                            return self.async_abort(reason="account_mismatch")
+                    try:
+                        self._profile = await client.async_discover_cardata(
+                            vin=old_profile["vin"] if old_profile is not None else None)
+                    except BMWMotorradVehicleSelectionRequired as selection:
+                        self._vehicle_choices = selection.vins
+                        return await self.async_step_cardata_vehicle()
+                    except BMWMotorradVehicleUnavailable:
+                        if old_profile is not None:
+                            return self.async_abort(reason="vehicle_changed")
+                        return self.async_abort(reason="no_primary_vehicle")
+                    except BMWMotorradNotMotorcycle:
+                        if old_profile is not None:
+                            return self.async_abort(reason="vehicle_changed")
+                        return self.async_abort(reason="not_motorcycle")
+                    return await self._after_cardata_discovery()
                 bikes = await client.async_get_bikes()
                 token = client.token
                 if token is None:
@@ -182,6 +203,44 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
+    async def _after_cardata_discovery(self) -> FlowResult:
+        if self._profile.extended:
+            return await self._finish_cardata()
+        return await self.async_step_cardata_extended()
+
+    async def async_step_cardata_vehicle(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Choose one primary mapping; only the selected vehicle is queried."""
+        client = self._client
+        if client is None or client.token is None or not self._vehicle_choices:
+            return self.async_abort(reason="authorization_expired")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            vin = user_input.get("vin")
+            if not isinstance(vin, str) or vin not in self._vehicle_choices:
+                errors["base"] = "vehicle_unavailable"
+            else:
+                try:
+                    self._profile = await client.async_discover_cardata(vin=vin)
+                except BMWMotorradVehicleUnavailable:
+                    # Mappings may change while the confirmation form is open.
+                    errors["base"] = "vehicle_unavailable"
+                except BMWMotorradNotMotorcycle:
+                    errors["base"] = "not_motorcycle"
+                except BMWMotorradAuthError:
+                    return self.async_abort(reason="authorization_expired")
+                except BMWMotorradApiError:
+                    errors["base"] = "cannot_connect"
+                else:
+                    self._vehicle_choices = ()
+                    return await self._after_cardata_discovery()
+        # The dropdown is local to HA; never log or publish these values.
+        # Full VINs let owners distinguish old and current motorcycles exactly.
+        return self.async_show_form(
+            step_id="cardata_vehicle",
+            data_schema=vol.Schema({vol.Required("vin"): vol.In(list(self._vehicle_choices))}),
+            errors=errors,
+        )
+
     async def async_step_cardata_probe(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         if user_input is None:
             return self.async_show_form(step_id="cardata_probe", data_schema=vol.Schema({}))
@@ -219,7 +278,9 @@ class BMWMotorradConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._extended_started = True
         if user_input.get("expand") is True:
             try:
-                self._profile = await self._client.async_create_extended_cardata()
+                self._profile = await self._client.async_create_extended_cardata(vin=self._profile.vin)
+            except (BMWMotorradVehicleUnavailable, BMWMotorradNotMotorcycle):
+                return self.async_abort(reason="vehicle_changed")
             except BMWMotorradApiError:
                 _LOGGER.warning("Extended CarData container not confirmed; no automatic retry")
                 # The existing odometer container remains usable, if present.

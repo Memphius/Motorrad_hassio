@@ -31,9 +31,16 @@
       },
       "cardata_extended": {
         "title": "CarData-motorentiteiten",
-        "description": "BMW herkent één primaire motorfiets. Kies of je één uitgebreidere container wilt aanmaken voor motorgegevens, inclusief locatie. De bestaande testcontainer blijft behouden. Een mislukte of onzekere aanmaak wordt niet automatisch herhaald.",
+        "description": "BMW heeft de gekozen motorfiets bevestigd. Kies of je één uitgebreidere container voor motortelemetrie inclusief locatie wilt aanmaken. De bestaande testcontainer blijft behouden. Een mislukte of onzekere aanmaak wordt niet automatisch herhaald.",
         "data": {
           "expand": "Uitgebreide container aanmaken (inclusief locatie)"
+        }
+      },
+      "cardata_vehicle": {
+        "title": "Selecteer motorfiets",
+        "description": "BMW heeft meerdere primaire voertuigkoppelingen teruggegeven. Selecteer het VIN van jouw motorfiets, niet van een oud voertuig. Alleen de gekozen koppeling wordt gecontroleerd; het VIN blijft in je lokale Home Assistant-configuratie. Deel het niet openbaar.",
+        "data": {
+          "vin": "VIN van de motorfiets"
         }
       }
     },
@@ -43,7 +50,9 @@
       "authorization_rejected": "BMW weigert autorisatie. Controleer de client-ID en het CarData API-abonnement.",
       "authorization_pending": "Autoriseer het apparaat en wacht het gevraagde interval voordat je opnieuw bevestigt.",
       "forbidden": "BMW weigert toegang tot het motorendpoint (403). Controleer ConnectedRide, CarData API-abonnement, account en regio. Een geslaagde login garandeert geen toegang.",
-      "no_bikes": "BMW retourneert geen motorfietsen. Controleer het account en de voertuigkoppeling."
+      "no_bikes": "BMW retourneert geen motorfietsen. Controleer het account en de voertuigkoppeling.",
+      "vehicle_unavailable": "Het gekozen voertuig is niet meer beschikbaar als primaire koppeling. Kies een ander geldig voertuig of start de installatie opnieuw als de lijst is veranderd.",
+      "not_motorcycle": "Het gekozen voertuig is niet bevestigd als BMW Motorrad. Selecteer je motorfiets."
     },
     "abort": {
       "already_configured": "Deze client-ID is al geconfigureerd.",
@@ -51,7 +60,10 @@
       "account_mismatch": "Het BMW-account komt niet overeen met de bestaande integratie.",
       "cardata_probe_complete": "Diagnose afgerond. Integratie ongewijzigd. Mapping HTTP: {mapping_http}; voertuigen: {mapped}; PRIMARY: {primary}; basisgegevens HTTP: {basic_http}; merk: {basic_brand}; vorm: {basic_shape}; bekende velden: {basic_known_fields}; motorfietsen: {motorcycles}; containers HTTP: {containers_http}; telemetrie HTTP: {telematics_http}; velden: {telematics_fields}; verzoeken: {requests}; aanmaak HTTP: {create_http}; aangemaakt: {container_created}; kilometerstand: {odometer_present}; resultaat: {result}.",
       "cardata_expansion_failed": "Container niet bevestigd. Controleer het BMW CarData-portaal voordat je opnieuw probeert.",
-      "cardata_read_failed": "CarData uitlezen mislukt. Bestaande instellingen zijn niet gewijzigd."
+      "cardata_read_failed": "CarData uitlezen mislukt. Bestaande instellingen zijn niet gewijzigd.",
+      "no_primary_vehicle": "BMW heeft geen geldige primaire voertuigkoppeling teruggegeven. Controleer je account en CarData-activering.",
+      "vehicle_changed": "De opgeslagen of gekozen motorfiets is niet meer bevestigd. Bestaande instellingen zijn niet gewijzigd. Controleer je BMW-account en probeer opnieuw.",
+      "not_motorcycle": "Het gekozen voertuig is niet bevestigd als BMW Motorrad. Selecteer je motorfiets."
     }
   },
   "entity": {

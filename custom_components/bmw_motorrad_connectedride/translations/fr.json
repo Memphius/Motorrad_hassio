@@ -31,9 +31,16 @@
       },
       "cardata_extended": {
         "title": "Entités moto CarData",
-        "description": "BMW identifie une moto principale. Choisissez de créer ou non un conteneur étendu pour les données de la moto, y compris sa localisation. Le conteneur de test existant est conservé. Une création échouée ou incertaine n’est pas relancée automatiquement.",
+        "description": "BMW a confirmé la moto sélectionnée. Choisissez si vous souhaitez créer un conteneur étendu pour la télémétrie de la moto, y compris la position. Le conteneur de test existant est conservé. Une création échouée ou incertaine n'est pas relancée automatiquement.",
         "data": {
           "expand": "Créer un conteneur étendu (localisation incluse)"
+        }
+      },
+      "cardata_vehicle": {
+        "title": "Sélectionner la moto",
+        "description": "BMW a renvoyé plusieurs associations de véhicules principales. Sélectionnez le VIN de votre moto, pas celui d'un ancien véhicule. Seule l'association sélectionnée sera vérifiée ; le VIN reste dans votre configuration Home Assistant locale. Ne le partagez pas publiquement.",
+        "data": {
+          "vin": "VIN de la moto"
         }
       }
     },
@@ -43,7 +50,9 @@
       "authorization_rejected": "BMW a refusé l’autorisation. Vérifiez l’identifiant client et l’abonnement à l’API CarData.",
       "authorization_pending": "Autorisez l’appareil et attendez l’intervalle demandé avant de valider à nouveau.",
       "forbidden": "BMW refuse l’accès au point d’accès moto (403). Vérifiez ConnectedRide, l’abonnement API CarData, le compte et la région. Une connexion réussie ne garantit pas l’accès.",
-      "no_bikes": "BMW ne renvoie aucune moto. Vérifiez le compte et l’association du véhicule."
+      "no_bikes": "BMW ne renvoie aucune moto. Vérifiez le compte et l’association du véhicule.",
+      "vehicle_unavailable": "Le véhicule sélectionné n'est plus disponible comme association principale. Sélectionnez un autre véhicule valide ou relancez la configuration si la liste a changé.",
+      "not_motorcycle": "Le véhicule sélectionné n'a pas été confirmé comme BMW Motorrad. Sélectionnez votre moto."
     },
     "abort": {
       "already_configured": "Cet identifiant client est déjà configuré.",
@@ -51,7 +60,10 @@
       "account_mismatch": "Le compte BMW ne correspond pas à l’entrée existante.",
       "cardata_probe_complete": "Diagnostic terminé. Intégration inchangée. Association HTTP : {mapping_http} ; véhicules : {mapped} ; PRIMARY : {primary} ; données de base HTTP : {basic_http} ; marque : {basic_brand} ; forme : {basic_shape} ; champs connus : {basic_known_fields} ; motos : {motorcycles} ; conteneurs HTTP : {containers_http} ; télémétrie HTTP : {telematics_http} ; champs : {telematics_fields} ; requêtes : {requests} ; création HTTP : {create_http} ; créé : {container_created} ; kilométrage : {odometer_present} ; résultat : {result}.",
       "cardata_expansion_failed": "Conteneur non confirmé. Vérifiez le portail BMW CarData avant de réessayer.",
-      "cardata_read_failed": "Échec de lecture CarData. Les paramètres existants n’ont pas été modifiés."
+      "cardata_read_failed": "Échec de lecture CarData. Les paramètres existants n’ont pas été modifiés.",
+      "no_primary_vehicle": "BMW n'a renvoyé aucune association principale valide. Vérifiez votre compte et l'activation de CarData.",
+      "vehicle_changed": "La moto enregistrée ou sélectionnée n'est plus confirmée. Les paramètres existants n'ont pas changé. Vérifiez votre compte BMW et réessayez.",
+      "not_motorcycle": "Le véhicule sélectionné n'a pas été confirmé comme BMW Motorrad. Sélectionnez votre moto."
     }
   },
   "entity": {

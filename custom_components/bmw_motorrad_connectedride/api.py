@@ -30,6 +30,22 @@ class BMWMotorradApiError(Exception):
     """API or transport failure; safe to display in Home Assistant."""
 
 
+class BMWMotorradVehicleSelectionRequired(BMWMotorradApiError):
+    """Several primary mappings require an explicit local selection."""
+
+    def __init__(self, vins: list[str]) -> None:
+        super().__init__("Select a primary mapped vehicle")
+        self.vins = tuple(vins)
+
+
+class BMWMotorradVehicleUnavailable(BMWMotorradApiError):
+    """Selected or stored vehicle is not currently a valid primary mapping."""
+
+
+class BMWMotorradNotMotorcycle(BMWMotorradApiError):
+    """Selected mapping is not confirmed as BMW Motorrad."""
+
+
 class BMWMotorradAuthError(BMWMotorradApiError):
     """Credentials must be renewed."""
 
@@ -377,21 +393,28 @@ class BMWMotorradApiClient:
             raise BMWMotorradApiError(f"CarData read failed (HTTP {status})")
         return data
 
-    async def async_discover_cardata(self) -> cardata.Profile:
+    async def async_discover_cardata(self, *, vin: str | None = None) -> cardata.Profile:
         mappings = await self._cardata_get("/customers/vehicles/mappings")
         if isinstance(mappings, dict):
             mappings = mappings.get("mappings", mappings.get("vehicleMappings", [mappings]))
         if not isinstance(mappings, list) or not all(isinstance(m, dict) for m in mappings):
             raise BMWMotorradApiError("Invalid CarData mappings")
-        primary = [m["vin"] for m in mappings if m.get("mappingType") == "PRIMARY"
-                   and isinstance(m.get("vin"), str) and re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", m["vin"])]
-        # First testing release intentionally supports exactly one mapped vehicle.
-        if len(primary) != 1 or len(mappings) != 1:
-            raise BMWMotorradApiError("CarData test requires exactly one primary mapped vehicle")
-        vin = primary[0]
+        primary = list(dict.fromkeys(m["vin"] for m in mappings
+            if m.get("mappingType") == "PRIMARY"
+            and isinstance(m.get("vin"), str) and re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", m["vin"])))
+        if vin is None:
+            if not primary:
+                raise BMWMotorradVehicleUnavailable("No valid primary mapped vehicle")
+            if len(primary) > 1:
+                raise BMWMotorradVehicleSelectionRequired(primary)
+            vin = primary[0]
+        elif not isinstance(vin, str) or vin not in primary:
+            # Never query an arbitrary or no-longer-authorized VIN or fall back
+            # to a different motorcycle during reauthorization.
+            raise BMWMotorradVehicleUnavailable("Selected primary mapping is unavailable")
         basic = await self._cardata_get(f"/customers/vehicles/{vin}/basicData")
         if not isinstance(basic, dict) or re.sub(r"[^a-z0-9]", "", str(basic.get("brand", "")).lower()) not in ("bmwmotorrad", "motorrad"):
-            raise BMWMotorradApiError("CarData vehicle is not confirmed as Motorrad")
+            raise BMWMotorradNotMotorcycle("CarData vehicle is not confirmed as Motorrad")
         containers = await self._cardata_get("/customers/containers")
         if not isinstance(containers, dict) or not isinstance(containers.get("containers"), list):
             raise BMWMotorradApiError("Invalid CarData container list")
@@ -414,9 +437,9 @@ class BMWMotorradApiClient:
         return cardata.Profile(vin, model if isinstance(model, str) and model else "BMW Motorrad",
             model_key if isinstance(model_key, str) else None, cid, name == cardata.CONTAINER_NAME)
 
-    async def async_create_extended_cardata(self) -> cardata.Profile:
+    async def async_create_extended_cardata(self, *, vin: str | None = None) -> cardata.Profile:
         """Only called on explicit confirmation, never from periodic updates."""
-        profile = await self.async_discover_cardata()
+        profile = await self.async_discover_cardata(vin=vin)
         if profile.extended:
             return profile
         token = await self._ensure_token()
